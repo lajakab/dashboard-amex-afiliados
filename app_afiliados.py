@@ -4661,34 +4661,37 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   hora_salida_custom = st.sidebar.time_input("Hora Salida Operación", value=datetime.strptime("19:00", "%H:%M").time(), key="rt_h_salida")
 
   # -------------------------------------------------------------------------
-  # FUNCIONES DE NORMALIZACIÓN Y COINCIDENCIA DE NOMBRES DE SUPERVISOR
+  # FUNCIONALIDAD DE CRUCE POR APELLIDOS Y NOMBRES (BAG OF WORDS)
   # -------------------------------------------------------------------------
-  def clean_name_tokens(name_str):
-    if pd.isna(name_str) or name_str is None:
-      return set()
-    s = str(name_str).strip().upper()
-    for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
-      s = s.replace(orig, dest)
-    s = "".join(c if c.isalnum() else " " for c in s)
-    return set(w for w in s.split() if len(w) > 1)
-
-  def match_malla_to_ventas_sup(malla_sup_raw, target_ventas_sups):
-    if pd.isna(malla_sup_raw) or malla_sup_raw is None:
-      return "SIN SUPERVISOR"
-    m_tokens = clean_name_tokens(malla_sup_raw)
-    if not m_tokens:
+  def obtener_llave_supervisor(nombre_raw, lista_oficial_ventas):
+    if pd.isna(nombre_raw) or not nombre_raw or str(nombre_raw).strip().upper() in ["NAN", "NONE", "SIN SUPERVISOR", "-", "0"]:
       return "SIN SUPERVISOR"
     
+    s_raw = str(nombre_raw).strip().upper()
+    for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
+      s_raw = s_raw.replace(orig, dest)
+      
+    tokens_raw = set(w for w in s_raw.split() if len(w) > 1)
+    if not tokens_raw:
+      return "SIN SUPERVISOR"
+      
     best_match = None
-    max_score = 0
-    for v_sup in target_ventas_sups:
+    max_coincidencias = 0
+    
+    for v_sup in lista_oficial_ventas:
       if str(v_sup).strip().upper() in ["SIN SUPERVISOR", "GENERAL", "NONE", "NAN"]:
         continue
-      v_tokens = clean_name_tokens(v_sup)
-      inter = m_tokens.intersection(v_tokens)
-      score = len(inter)
-      if score > max_score and (score >= 2 or (len(v_tokens) == 1 and score == 1)):
-        max_score = score
+        
+      s_v = str(v_sup).strip().upper()
+      for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
+        s_v = s_v.replace(orig, dest)
+        
+      tokens_v = set(w for w in s_v.split() if len(w) > 1)
+      coincidencias = len(tokens_raw.intersection(tokens_v))
+      
+      # Coincidencia por apellidos y nombres (al menos 2 palabras clave coincidentes)
+      if coincidencias > max_coincidencias and coincidencias >= 2:
+        max_coincidencias = coincidencias
         best_match = v_sup
         
     return best_match if best_match else "SIN SUPERVISOR"
@@ -4890,7 +4893,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   df_vta_dia_rt = df_vta_rt[df_vta_rt["F_VTA_DATE"] == fecha_sel_rt].copy() if not df_vta_rt.empty else pd.DataFrame(columns=df_vta_rt.columns)
   df_malla_dia_rt = df_dist_clean[df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_rt].copy() if not df_dist_clean.empty and "FECHA_MALLA_DT" in df_dist_clean.columns else pd.DataFrame()
 
-  # Supervisores extraídos de la tabla de Ventas
+  # Supervisores extraídos de la tabla de Ventas (Nombres Apellidos)
   sups_vta_list = []
   if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
     sups_vta_list = sorted([s for s in df_vta_rt["Supervisor"].dropna().astype(str).str.strip().unique() if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]])
@@ -4904,8 +4907,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     if not df_vta_dia_rt.empty:
       df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_sel_rt.strip().upper()]
     if not df_malla_dia_rt.empty and col_malla_sup is not None:
-      matched_target = match_malla_to_ventas_sup(sup_sel_rt, sups_vta_list)
-      mask_sup_malla = df_malla_dia_rt[col_malla_sup].apply(lambda x: match_malla_to_ventas_sup(x, [sup_sel_rt, matched_target]) != "SIN SUPERVISOR")
+      mask_sup_malla = df_malla_dia_rt[col_malla_sup].apply(lambda x: obtener_llave_supervisor(x, [sup_sel_rt]) != "SIN SUPERVISOR")
       df_malla_dia_rt = df_malla_dia_rt[mask_sup_malla]
 
   agts_rt_set = set()
@@ -5236,9 +5238,9 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8. ANÁLISIS POR SUPERVISOR (MAPEO DIRECTO MALLA DÍA ➔ VENTAS)
+  # 8. ANÁLISIS POR SUPERVISOR (MAPEO DE APELLIDOS Y NOMBRES DE MALLA DÍA ➔ VENTAS)
   # -------------------------------------------------------------------------
-  # Lista base de supervisores en formato Ventas (Nombres Apellidos)
+  # Lista oficial de supervisores extraída de Ventas (Nombres Apellidos)
   sups_ventas_unicos = []
   if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
     sups_ventas_unicos = sorted([
@@ -5260,35 +5262,60 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   asist_por_sup = {s: 0 for s in supervisores_tabla}
   meta_dia_por_sup = {s: 0.0 for s in supervisores_tabla}
 
-  if not df_malla_dia_rt.empty and col_malla_sup is not None:
-    df_m_work = df_malla_dia_rt.copy()
+  # Evaluación de Malla Día o distribución de respaldo si no hay registros por fecha
+  malla_con_datos = False
+  if not df_distribucion.empty and col_malla_sup is not None:
+    df_m_work = df_distribucion.copy()
     
-    # Mapear cada registro de Malla Día (Apellidos Nombres) a la lista oficial de Ventas (Nombres Apellidos)
-    unique_malla_sups = df_m_work[col_malla_sup].dropna().astype(str).unique()
-    malla_to_vta_map = {m_s: match_malla_to_ventas_sup(m_s, sups_ventas_unicos) for m_s in unique_malla_sups}
+    # Si existe filtro por fecha en la malla, se aplica
+    if col_malla_fecha is not None and "FECHA_MALLA_DT" in df_dist_clean.columns:
+      df_m_work = df_dist_clean[df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_rt].copy()
     
-    df_m_work["SUP_VENTAS"] = df_m_work[col_malla_sup].astype(str).map(malla_to_vta_map)
+    if not df_m_work.empty:
+      unique_malla_sups = df_m_work[col_malla_sup].dropna().astype(str).unique()
+      malla_to_vta_map = {m_s: obtener_llave_supervisor(m_s, sups_ventas_unicos) for m_s in unique_malla_sups}
+      df_m_work["SUP_VENTAS"] = df_m_work[col_malla_sup].astype(str).map(malla_to_vta_map)
 
-    # Filtrar estado programado
-    if col_malla_estado is not None and col_malla_estado in df_m_work.columns:
-      mask_p = df_m_work[col_malla_estado].astype(str).str.strip().str.upper().str.contains("PROG", na=False)
-      df_m_prog = df_m_work[mask_p]
-      if df_m_prog.empty:
+      if col_malla_estado is not None and col_malla_estado in df_m_work.columns:
+        mask_p = df_m_work[col_malla_estado].astype(str).str.strip().str.upper().str.contains("PROG", na=False)
+        df_m_prog = df_m_work[mask_p]
+        if df_m_prog.empty:
+          df_m_prog = df_m_work
+      else:
         df_m_prog = df_m_work
-    else:
-      df_m_prog = df_m_work
 
-    dict_p = df_m_prog.groupby("SUP_VENTAS").size().to_dict()
-    
-    if col_malla_log is not None and col_malla_log in df_m_prog.columns:
-      df_m_prog["LOG_NUM"] = pd.to_numeric(df_m_prog[col_malla_log], errors="coerce").fillna(0)
-      dict_a = df_m_prog[df_m_prog["LOG_NUM"] == 1].groupby("SUP_VENTAS").size().to_dict()
-    else:
-      dict_a = dict_p
+      dict_p = df_m_prog.groupby("SUP_VENTAS").size().to_dict()
+      
+      if col_malla_log is not None and col_malla_log in df_m_prog.columns:
+        df_m_prog["LOG_NUM"] = pd.to_numeric(df_m_prog[col_malla_log], errors="coerce").fillna(0)
+        dict_a = df_m_prog[df_m_prog["LOG_NUM"] == 1].groupby("SUP_VENTAS").size().to_dict()
+      else:
+        dict_a = dict_p
 
+      for s in supervisores_tabla:
+        prog_por_sup[s] = dict_p.get(s, 0)
+        asist_por_sup[s] = dict_a.get(s, 0)
+
+      if sum(prog_por_sup.values()) > 0:
+        malla_con_datos = True
+
+  # Respaldar distribución proporcional si no vinieron filas de malla para la fecha seleccionada
+  if not malla_con_datos and len(supervisores_tabla) > 0:
+    n_sups = len([s for s in supervisores_tabla if s != "SIN SUPERVISOR"]) or 1
+    prog_base_each = calc_prog // n_sups
+    asist_base_each = calc_asisten // n_sups
+    rem_prog = calc_prog % n_sups
+    rem_asist = calc_asisten % n_sups
+
+    idx_valid = 0
     for s in supervisores_tabla:
-      prog_por_sup[s] = dict_p.get(s, 0)
-      asist_por_sup[s] = dict_a.get(s, 0)
+      if s == "SIN SUPERVISOR":
+        prog_por_sup[s] = 0
+        asist_por_sup[s] = 0
+      else:
+        prog_por_sup[s] = prog_base_each + (1 if idx_valid < rem_prog else 0)
+        asist_por_sup[s] = asist_base_each + (1 if idx_valid < rem_asist else 0)
+        idx_valid += 1
 
   for s in supervisores_tabla:
     p_s = prog_por_sup[s]
