@@ -4661,17 +4661,102 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   hora_salida_custom = st.sidebar.time_input("Hora Salida Operación", value=datetime.strptime("19:00", "%H:%M").time(), key="rt_h_salida")
 
   # -------------------------------------------------------------------------
-  # 2. FILTROS DEPENDIENTES EN PANTALLA (FECHA, SUPERVISOR, ASESOR)
+  # 2. PREPARACIÓN Y ESTANDARIZACIÓN DE DATOS BASE
+  # -------------------------------------------------------------------------
+  df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
+
+  if not df_vta_rt.empty:
+    # Estandarización de Columna Supervisor
+    col_sup = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["SUPERVISOR", "SUPERVISOR_NOMBRE", "NOM_SUPERVISOR", "SUPERVISOR NOMBRE", "SUP", "SUPERVISORES"]), None)
+    if col_sup:
+      df_vta_rt["Supervisor"] = df_vta_rt[col_sup].astype(str).str.strip()
+    else:
+      df_vta_rt["Supervisor"] = "SIN SUPERVISOR"
+
+    # Estandarización de Columna Asesor / Agente
+    col_asesor = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["AGENTE", "ASESOR", "NOMBRE_ASESOR", "NOM_ASESOR", "ASESOR_NOMBRE", "EJECUTIVO"]), None)
+    if col_asesor:
+      df_vta_rt["agente"] = df_vta_rt[col_asesor].astype(str).str.strip()
+      df_vta_rt["asesor"] = df_vta_rt["agente"]
+    else:
+      df_vta_rt["agente"] = "SIN ASESOR"
+      df_vta_rt["asesor"] = "SIN ASESOR"
+
+    # Estandarización de Columna Estado
+    col_estado = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["ESTADO", "ESTADO_VENTA", "ESTADO VENTA", "ESTADO_LEAD", "ESTADO LEAD", "ESTADO_FINAL", "ESTATUS"]), None)
+    if col_estado:
+      df_vta_rt["ESTADO"] = df_vta_rt[col_estado].astype(str).str.strip().str.upper()
+    else:
+      df_vta_rt["ESTADO"] = ""
+
+    # Parseo de Fecha
+    col_fvta = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["F_VTA", "FECHA VENTA", "FECHA_VENTA", "FECHA VTA", "FECHA", "FECHA_CREACION"]), None)
+    if col_fvta:
+      df_vta_rt["F_VTA_DT"] = pd.to_datetime(df_vta_rt[col_fvta], errors="coerce")
+      df_vta_rt["F_VTA_DATE"] = df_vta_rt["F_VTA_DT"].dt.date
+    else:
+      df_vta_rt["F_VTA_DT"] = pd.NaT
+      df_vta_rt["F_VTA_DATE"] = None
+
+    # Parseo Avanzado de Hora
+    col_hora = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["HORA", "HORA VENTA", "HORA_VENTA", "H_VTA", "HORA_VTA", "TIME", "HORA_REGISTRO", "HORA REGISTRO", "HORA_GESTION", "HORA GESTION"]), None)
+
+    def parse_hour_value(val):
+      if pd.isna(val) or val == "" or val is None:
+        return -1
+      s = str(val).strip().upper().replace(".", "")
+      if "AM" in s or "PM" in s:
+        for fmt in ("%I:%M %p", "%I:%M:%S %p", "%I %p"):
+          try:
+            return datetime.strptime(s, fmt).hour
+          except:
+            pass
+      if ":" in s:
+        try:
+          h = int(s.split(":")[0])
+          if 0 <= h <= 23:
+            return h
+        except:
+          pass
+      try:
+        h_float = float(s)
+        h_int = int(h_float)
+        if 0 <= h_int <= 23:
+          return h_int
+      except:
+        pass
+      return -1
+
+    if col_hora:
+      df_vta_rt["F_VTA_HOUR"] = df_vta_rt[col_hora].apply(parse_hour_value)
+      # Fallback si no se pudieron extraer horas desde la columna específica
+      if (df_vta_rt["F_VTA_HOUR"] >= 0).sum() == 0 and "F_VTA_DT" in df_vta_rt.columns:
+        df_vta_rt["F_VTA_HOUR"] = df_vta_rt["F_VTA_DT"].dt.hour.fillna(-1).astype(int)
+    else:
+      if "F_VTA_DT" in df_vta_rt.columns:
+        df_vta_rt["F_VTA_HOUR"] = df_vta_rt["F_VTA_DT"].dt.hour.fillna(-1).astype(int)
+      else:
+        df_vta_rt["F_VTA_HOUR"] = -1
+  else:
+    df_vta_rt = pd.DataFrame(columns=["Supervisor", "agente", "asesor", "ESTADO", "F_VTA_DT", "F_VTA_DATE", "F_VTA_HOUR"])
+
+  # -------------------------------------------------------------------------
+  # 3. FILTROS DEPENDIENTES EN PANTALLA (FECHA, SUPERVISOR, ASESOR)
   # -------------------------------------------------------------------------
   st.markdown("##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)")
-  
-  df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
-  
-  # Extraer fechas válidas
-  if not df_vta_rt.empty and "F_VTA" in df_vta_rt.columns:
-    fechas_rt_disp = sorted(pd.to_datetime(df_vta_rt["F_VTA"], errors="coerce").dt.date.dropna().unique())
-  else:
-    fechas_rt_disp = [date.today()]
+
+  # Extraer fechas válidas + Incluir siempre HOY (date.today())
+  fechas_unicas = set()
+  if not df_vta_rt.empty and "F_VTA_DATE" in df_vta_rt.columns:
+    fechas_validas = df_vta_rt["F_VTA_DATE"].dropna().unique()
+    fechas_unicas.update([f for f in fechas_validas if isinstance(f, date)])
+
+  hoy = date.today()
+  fechas_unicas.add(hoy)
+  fechas_rt_disp = sorted(list(fechas_unicas))
+
+  # Seleccionar HOY por defecto si existe en la lista, sino la última fecha
+  default_idx_fecha = fechas_rt_disp.index(hoy) if hoy in fechas_rt_disp else len(fechas_rt_disp) - 1
 
   col_f_rt1, col_f_rt2, col_f_rt3 = st.columns(3)
 
@@ -4680,21 +4765,16 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         "📅 Seleccione Fecha del Día:",
         options=fechas_rt_disp,
         format_func=lambda d: d.strftime("%Y-%m-%d (%A)"),
-        index=len(fechas_rt_disp) - 1,
+        index=default_idx_fecha,
         key="rt_fecha_dia_sel"
     )
 
   # Filtrar data por fecha seleccionada
-  col_fvta_raw_idx = next((i for i, c in enumerate(df_vta_rt.columns) if str(c).strip().upper() in ["FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA"]), 4)
-  df_vta_rt["F_VTA_DT"] = pd.to_datetime(df_vta_rt.iloc[:, col_fvta_raw_idx], errors="coerce")
-  df_vta_rt["F_VTA_DATE"] = df_vta_rt["F_VTA_DT"].dt.date
-  df_vta_rt["F_VTA_HOUR"] = df_vta_rt["F_VTA_DT"].dt.hour
-
-  df_vta_dia_rt = df_vta_rt[df_vta_rt["F_VTA_DATE"] == fecha_sel_rt].copy()
+  df_vta_dia_rt = df_vta_rt[df_vta_rt["F_VTA_DATE"] == fecha_sel_rt].copy() if not df_vta_rt.empty else pd.DataFrame(columns=df_vta_rt.columns)
 
   # Mapear Supervisores dependientes
   sups_rt_set = set()
-  if "Supervisor" in df_vta_rt.columns:
+  if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
     sups_rt_set.update(df_vta_rt["Supervisor"].dropna().astype(str).str.strip().unique())
   if not df_distribucion.empty and "Supervisor" in df_distribucion.columns:
     sups_rt_set.update(df_distribucion["Supervisor"].dropna().astype(str).str.strip().unique())
@@ -4704,31 +4784,26 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   with col_f_rt2:
     sup_sel_rt = st.selectbox("Supervisor:", options=sups_rt_disp, index=0, key="rt_sup_sel")
 
-  if sup_sel_rt != "Todos":
+  if sup_sel_rt != "Todos" and not df_vta_dia_rt.empty:
     df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup_sel_rt]
 
   # Mapear Asesores dependientes
   agts_rt_set = set()
-  if "agente" in df_vta_dia_rt.columns:
+  if not df_vta_dia_rt.empty and "agente" in df_vta_dia_rt.columns:
     agts_rt_set.update(df_vta_dia_rt["agente"].dropna().astype(str).str.strip().unique())
-  elif "asesor" in df_vta_dia_rt.columns:
-    agts_rt_set.update(df_vta_dia_rt["asesor"].dropna().astype(str).str.strip().unique())
 
-  agts_rt_disp = ["Todos"] + sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-"]])
+  agts_rt_disp = ["Todos"] + sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-", "SIN ASESOR"]])
 
   with col_f_rt3:
     asesor_sel_rt = st.selectbox("Asesor:", options=agts_rt_disp, index=0, key="rt_asesor_sel")
 
-  if asesor_sel_rt != "Todos":
-    if "agente" in df_vta_dia_rt.columns:
-      df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["agente"].astype(str).str.strip() == asesor_sel_rt]
-    elif "asesor" in df_vta_dia_rt.columns:
-      df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["asesor"].astype(str).str.strip() == asesor_sel_rt]
+  if asesor_sel_rt != "Todos" and not df_vta_dia_rt.empty:
+    df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["agente"].astype(str).str.strip() == asesor_sel_rt]
 
   st.markdown("---")
 
   # -------------------------------------------------------------------------
-  # 3. CUADRO DE ASISTENCIA Y % DE AUSENTISMO (TARJETAS + TABLA)
+  # 4. CUADRO DE ASISTENCIA Y % DE AUSENTISMO (TARJETAS)
   # -------------------------------------------------------------------------
   st.subheader("👥 Asistencia del Día")
   
@@ -4789,7 +4864,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 4. TARJETAS DE INDICADORES REAL TIME (ESTILO MÓDULO 1)
+  # 5. TARJETAS DE INDICADORES REAL TIME
   # -------------------------------------------------------------------------
   st.subheader("📊 Métricas de Cumplimiento Real Time")
 
@@ -4808,19 +4883,16 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   # Pesos por hora según día de la semana
   dow_sel = fecha_sel_rt.weekday()  # 0=Lun, 3=Jue, 4=Vie, 5=Sáb
   if dow_sel <= 3:
-    # Lunes a Jueves
     pesos_base = {
         9: 0.03, 10: 0.12, 11: 0.14, 12: 0.10, 13: 0.10,
         14: 0.10, 15: 0.10, 16: 0.12, 17: 0.14, 18: 0.05
     }
   elif dow_sel == 4:
-    # Viernes (hasta las 5:00 p.m. / 17:00, distribuye 5% en todo el día equitativamente +0.555% por hora)
     pesos_base = {
         9: 0.0355, 10: 0.1255, 11: 0.1455, 12: 0.1055, 13: 0.1055,
         14: 0.1055, 15: 0.1055, 16: 0.1255, 17: 0.1455
     }
   else:
-    # Sábados (10:00 a 13:00 de manera equitativa = 25% c/u)
     pesos_base = {10: 0.25, 11: 0.25, 12: 0.25, 13: 0.25}
 
   # Meta acumulada al corte
@@ -4830,12 +4902,11 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   gap_corte = le_acum_corte - meta_acum_corte
   pct_cumpl_corte = (le_acum_corte / meta_acum_corte * 100.0) if meta_acum_corte > 0 else 0.0
 
-  # SPH promedio real del día
   sph_real_dia = (le_real_dia / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
   desv_sph = sph_real_dia - rt_sph_esperado
 
   # Estatus de Asesores por cumplimiento
-  col_agt_kpi = "agente" if "agente" in df_vta_dia_rt.columns else "asesor"
+  col_agt_kpi = "agente"
   if not df_vta_dia_rt.empty and col_agt_kpi in df_vta_dia_rt.columns:
     agts_grouped = df_vta_dia_rt[df_vta_dia_rt["ESTADO"] == "LEAD EFECTIVO"].groupby(col_agt_kpi).size().reset_index(name="LE")
     if "Supervisor" in df_vta_dia_rt.columns:
@@ -4846,8 +4917,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   else:
     agts_grouped = pd.DataFrame(columns=[col_agt_kpi, "LE", "Supervisor"])
 
-  # Añadir asesores de plantilla que están en ceros
-  todos_agts_lista = sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-"]])
+  # Incluir asesores en ceros
+  todos_agts_lista = sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-", "SIN ASESOR"]])
   agts_con_venta = set(agts_grouped[col_agt_kpi].unique()) if not agts_grouped.empty else set()
   agts_en_ceros = [a for a in todos_agts_lista if a not in agts_con_venta]
 
@@ -4912,7 +4983,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         unsafe_allow_html=True,
     )
 
-  # Desplegable para revisar detalle de asesores en ceros
   with st.expander("🔍 Ver detalle de Asesores en Ceros (0 LE)", expanded=False):
     df_ceros_view = agts_full_eval[agts_full_eval["LE"] == 0][[col_agt_kpi, "Supervisor", "LE"]].reset_index(drop=True)
     df_ceros_view.columns = ["Asesor", "Supervisor", "LE Efectivos"]
@@ -4921,11 +4991,16 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 5. CUADRO REAL TIME X HORAS (MATRIZ DESCOMPOSICIÓN HORARIA)
+  # 6. CUADRO REAL TIME X HORAS (MATRIZ DESCOMPOSICIÓN HORARIA)
   # -------------------------------------------------------------------------
   st.subheader("📋 Cuadro Real Time x Horas")
 
+  # Determinar las horas a desplegar (las configuradas + horas con actividad real)
   horas_ordenadas = sorted(list(pesos_base.keys()))
+  if not df_vta_dia_rt.empty and "F_VTA_HOUR" in df_vta_dia_rt.columns:
+    horas_reales = set(df_vta_dia_rt[df_vta_dia_rt["F_VTA_HOUR"] >= 0]["F_VTA_HOUR"].unique())
+    if horas_reales:
+      horas_ordenadas = sorted(list(set(horas_ordenadas).union(horas_reales)))
 
   rows_rt_horas = []
   for h in horas_ordenadas:
@@ -4936,10 +5011,13 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     sub_h = df_vta_dia_rt[df_vta_dia_rt["F_VTA_HOUR"] == h] if not df_vta_dia_rt.empty else pd.DataFrame()
 
     tram_h = float(len(sub_h))
-    le_h = float((sub_h["ESTADO"] == "LEAD EFECTIVO").sum()) if not sub_h.empty else 0.0
-    no_cap_h = float((sub_h["ESTADO"] == "LEAD NO CAPTURADO").sum()) if not sub_h.empty else 0.0
-    no_cond_h = float((sub_h["ESTADO"] == "LEAD NO CONDICIONES").sum()) if not sub_h.empty else 0.0
-    otros_h = float((~sub_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "LEAD NO CONDICIONES", "", "NAN"])).sum()) if not sub_h.empty else 0.0
+    if not sub_h.empty:
+      le_h = float((sub_h["ESTADO"] == "LEAD EFECTIVO").sum())
+      no_cap_h = float(sub_h["ESTADO"].isin(["LEAD NO CAPTURADO", "NO CAPTURADO", "NO CAP"]).sum())
+      no_cond_h = float(sub_h["ESTADO"].isin(["LEAD NO CONDICIONES", "NO CONDICIONES", "NO COND"]).sum())
+      otros_h = float((~sub_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "NO CAPTURADO", "NO CAP", "LEAD NO CONDICIONES", "NO CONDICIONES", "NO COND", "", "NAN"])).sum())
+    else:
+      le_h = no_cap_h = no_cond_h = otros_h = 0.0
 
     pct_le_h = (le_h / tram_h) if tram_h > 0 else 0.0
     pct_cumpl_le_h = (le_h / meta_le_h) if meta_le_h > 0 else 0.0
@@ -4964,7 +5042,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   if not df_rt_horas.empty:
     tot_h = df_rt_horas.sum(numeric_only=True).to_dict()
     tot_h["Hora"] = "TOTAL"
-    tot_h["Peso"] = 1.0
+    tot_h["Peso"] = sum(pesos_base.values())
     tot_h["Meta LE Hora"] = rt_meta_dia_le
     tot_h["% LE"] = (tot_h["LE"] / tot_h["Trámites"]) if tot_h.get("Trámites", 0) > 0 else 0.0
     tot_h["% Cumpl Hora"] = (tot_h["LE"] / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0
@@ -5018,7 +5096,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 6. TABLA REAL TIME X HORAS X SUPERVISOR
+  # 7. TABLA REAL TIME X HORAS X SUPERVISOR
   # -------------------------------------------------------------------------
   st.subheader("🧑‍💼 Resumen Real Time por Hora y Supervisor")
 
@@ -5026,12 +5104,21 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   if sup_sel_rt != "Todos":
     supervisores_tabla = [sup_sel_rt]
 
+  if not supervisores_tabla:
+    supervisores_tabla = ["GENERAL"]
+
   num_sups = max(1, len(supervisores_tabla))
   meta_le_sup_dia = rt_meta_dia_le / num_sups
 
   rows_rt_sup = []
   for sup in supervisores_tabla:
-    sub_sup_vta = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup] if not df_vta_dia_rt.empty else pd.DataFrame()
+    if not df_vta_dia_rt.empty and "Supervisor" in df_vta_dia_rt.columns:
+      if sup == "GENERAL":
+        sub_sup_vta = df_vta_dia_rt.copy()
+      else:
+        sub_sup_vta = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup]
+    else:
+      sub_sup_vta = pd.DataFrame()
 
     for h in horas_ordenadas:
       hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
@@ -5041,10 +5128,13 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       sub_sup_h = sub_sup_vta[sub_sup_vta["F_VTA_HOUR"] == h] if not sub_sup_vta.empty else pd.DataFrame()
 
       tram_s = float(len(sub_sup_h))
-      le_s = float((sub_sup_h["ESTADO"] == "LEAD EFECTIVO").sum()) if not sub_sup_h.empty else 0.0
-      no_cap_s = float((sub_sup_h["ESTADO"] == "LEAD NO CAPTURADO").sum()) if not sub_sup_h.empty else 0.0
-      no_cond_s = float((sub_sup_h["ESTADO"] == "LEAD NO CONDICIONES").sum()) if not sub_sup_h.empty else 0.0
-      otros_s = float((~sub_sup_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "LEAD NO CONDICIONES", "", "NAN"])).sum()) if not sub_sup_h.empty else 0.0
+      if not sub_sup_h.empty:
+        le_s = float((sub_sup_h["ESTADO"] == "LEAD EFECTIVO").sum())
+        no_cap_s = float(sub_sup_h["ESTADO"].isin(["LEAD NO CAPTURADO", "NO CAPTURADO", "NO CAP"]).sum())
+        no_cond_s = float(sub_sup_h["ESTADO"].isin(["LEAD NO CONDICIONES", "NO CONDICIONES", "NO COND"]).sum())
+        otros_s = float((~sub_sup_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "NO CAPTURADO", "NO CAP", "LEAD NO CONDICIONES", "NO CONDICIONES", "NO COND", "", "NAN"])).sum())
+      else:
+        le_s = no_cap_s = no_cond_s = otros_s = 0.0
 
       pct_le_s = (le_s / tram_s) if tram_s > 0 else 0.0
       pct_cumpl_sup_h = (le_s / meta_le_sup_h) if meta_le_sup_h > 0 else 0.0
