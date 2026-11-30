@@ -4661,29 +4661,29 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   hora_salida_custom = st.sidebar.time_input("Hora Salida Operación", value=datetime.strptime("19:00", "%H:%M").time(), key="rt_h_salida")
 
   # -------------------------------------------------------------------------
-  # 2. IDENTIFICACIÓN Y LIMPIEZA DE MALLA DÍA (df_distribucion)
-  #    N: Fecha | P: Estado | G: Supervisor | C: Agente | AT: Logueado (1) | AU: Ausente (1)
+  # 2. RESOLUCIÓN DE COLUMNAS DE MALLA DÍA (df_distribucion)
+  #    N: Fecha (13) | P: Estado (15) | G: Supervisor (6) | C: Agente (2) | AT: Logueado (45) | AU: Ausente (46)
   # -------------------------------------------------------------------------
-  def obtener_columna_malla(df, letter_col, col_idx_default, keywords):
+  def get_malla_col(df, letter_col, col_idx_default, keywords):
     if df.empty:
       return None
-    for col_candidate in [letter_col, letter_col.lower(), letter_col.upper()]:
-      if col_candidate in df.columns:
-        return col_candidate
+    for c in df.columns:
+      if str(c).strip().upper() == letter_col.upper():
+        return c
     for c in df.columns:
       c_str = str(c).strip().upper()
       if any(k.upper() in c_str for k in keywords):
         return c
-    if len(df.columns) > col_idx_default:
+    if 0 <= col_idx_default < len(df.columns):
       return df.columns[col_idx_default]
     return None
 
-  col_malla_fecha = obtener_columna_malla(df_distribucion, "N", 13, ["FECHA", "F_VTA", "FEC", "DATE"])
-  col_malla_estado = obtener_columna_malla(df_distribucion, "P", 15, ["ESTADO", "ESTATUS", "PROG", "PROGRAMADO"])
-  col_malla_sup = obtener_columna_malla(df_distribucion, "G", 6, ["SUPERVISOR", "SUP", "NOM_SUPERVISOR"])
-  col_malla_agt = obtener_columna_malla(df_distribucion, "C", 2, ["AGENTE", "ASESOR", "NOMBRE"])
-  col_malla_log = obtener_columna_malla(df_distribucion, "AT", 45, ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"])
-  col_malla_aus = obtener_columna_malla(df_distribucion, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"])
+  col_malla_fecha = get_malla_col(df_distribucion, "N", 13, ["FECHA", "F_VTA", "FEC", "DATE"])
+  col_malla_estado = get_malla_col(df_distribucion, "P", 15, ["ESTADO", "ESTATUS", "PROG", "PROGRAMADO"])
+  col_malla_sup = get_malla_col(df_distribucion, "G", 6, ["SUPERVISOR", "SUP", "NOM_SUPERVISOR"])
+  col_malla_agt = get_malla_col(df_distribucion, "C", 2, ["AGENTE", "ASESOR", "NOMBRE"])
+  col_malla_log = get_malla_col(df_distribucion, "AT", 45, ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"])
+  col_malla_aus = get_malla_col(df_distribucion, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"])
 
   map_agt_sup = {}
   if not df_distribucion.empty and col_malla_sup and col_malla_agt:
@@ -4698,7 +4698,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
 
   if not df_vta_rt.empty:
-    # 3.1 Agente / Asesor
     col_asesor = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["AGENTE", "ASESOR", "NOMBRE_ASESOR", "NOM_ASESOR", "ASESOR_NOMBRE", "EJECUTIVO", "ASESORES"]), None)
     if not col_asesor:
       for c in df_vta_rt.columns:
@@ -4710,7 +4709,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     df_vta_rt["asesor"] = df_vta_rt["agente"]
     df_vta_rt["AGT_KEY"] = df_vta_rt["agente"].str.upper()
 
-    # 3.2 Supervisor con cruce prioritario desde Malla
     col_sup = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["SUPERVISOR", "SUPERVISOR_NOMBRE", "NOM_SUPERVISOR", "SUPERVISOR NOMBRE", "SUP", "SUPERVISORES", "NOMBRE_SUPERVISOR"]), None)
     if not col_sup:
       for c in df_vta_rt.columns:
@@ -4725,7 +4723,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     df_vta_rt["Supervisor"] = df_vta_rt["Supervisor"].replace(["", "nan", "None", "NAN", "NONE", "-", "0"], "SIN SUPERVISOR")
     df_vta_rt["SUP_CLEAN"] = df_vta_rt["Supervisor"].astype(str).str.strip().str.upper()
 
-    # 3.3 Clasificación Robusta de Estado de Venta
     col_estado = None
     candidatos_nombre = ["ESTADO", "ESTADO_VENTA", "ESTADO VENTA", "ESTADO_LEAD", "ESTADO LEAD", "ESTADO_FINAL", "ESTATUS", "TIPIFICACION", "TIPIFICACIÓN", "SUBESTADO", "RESULTADO", "DESCRIPCION_ESTADO"]
     for c in df_vta_rt.columns:
@@ -4779,7 +4776,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     df_vta_rt["ESTADO_CAT"] = df_vta_rt["ESTADO_RAW"].apply(clasificar_estado_robusto)
     df_vta_rt["ESTADO"] = df_vta_rt["ESTADO_CAT"]
 
-    # 3.4 Parseo de Fecha Robusto (con dayfirst=True)
     col_fvta = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["F_VTA", "FECHA VENTA", "FECHA_VENTA", "FECHA VTA", "FECHA", "FECHA_CREACION", "F_VENTA"]), None)
     if col_fvta:
       df_vta_rt["F_VTA_DT"] = pd.to_datetime(df_vta_rt[col_fvta], errors="coerce", dayfirst=True)
@@ -4788,7 +4784,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       df_vta_rt["F_VTA_DT"] = pd.NaT
       df_vta_rt["F_VTA_DATE"] = None
 
-    # 3.5 Parseo de Hora
     col_hora = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["HORA", "HORA VENTA", "HORA_VENTA", "H_VTA", "HORA_VTA", "TIME", "HORA_REGISTRO", "HORA REGISTRO", "HORA_GESTION", "HORA GESTION"]), None)
 
     def parse_hour_value(val):
@@ -4828,7 +4823,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     df_vta_rt = pd.DataFrame(columns=["Supervisor", "SUP_CLEAN", "agente", "asesor", "ESTADO_CAT", "ESTADO", "F_VTA_DT", "F_VTA_DATE", "F_VTA_HOUR"])
 
   # -------------------------------------------------------------------------
-  # 4. FILTROS DEPENDIENTES EN PANTALLA (FECHA POR DEFECTO = HOY)
+  # 4. FILTROS DEPENDIENTES EN PANTALLA
   # -------------------------------------------------------------------------
   st.markdown("##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)")
 
@@ -4895,7 +4890,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.markdown("---")
 
   # -------------------------------------------------------------------------
-  # 5. ASISTENCIA Y AUSENTISMO DESDE MALLA DÍA (CONTEO EXACTO)
+  # 5. ASISTENCIA Y AUSENTISMO DESDE MALLA DÍA (GENERAL)
   # -------------------------------------------------------------------------
   malla_prog_tot = 0
   malla_asist_tot = 0
@@ -5208,7 +5203,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8. ANÁLISIS POR SUPERVISOR (MALLA + VENTAS TOTALES SIN OMITIR REGISTROS)
+  # 8. ANÁLISIS POR SUPERVISOR (MALLA DÍA + VENTAS COMBINADAS)
   # -------------------------------------------------------------------------
   supervisores_tabla = sorted([s for s in list(sups_rt_set) if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]])
 
@@ -5223,49 +5218,71 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   if not supervisores_tabla:
     supervisores_tabla = ["GENERAL"]
 
-  # 8.1 CONTEO REAL DE ASESORES PROGRAMADOS (COL P) Y LOGUEADOS (COL AT == 1) X SUPERVISOR EN MALLA
-  prog_malla_per_sup = {}
-  asist_malla_per_sup = {}
+  # 8.1 CÁLCULO DE PLANTILLA POR SUPERVISOR DESDE MALLA DÍA (COLS G, P, AT)
+  def norm_sup(val):
+    if pd.isna(val) or val is None:
+      return ""
+    s = str(val).strip().upper()
+    for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
+      s = s.replace(orig, dest)
+    return " ".join(s.split())
+
+  prog_by_sup_dict = {}
+  asist_by_sup_dict = {}
 
   if not df_malla_dia_rt.empty and col_malla_sup:
-    df_malla_sup_clean = df_malla_dia_rt.copy()
-    df_malla_sup_clean["SUP_KEY"] = df_malla_sup_clean[col_malla_sup].astype(str).str.strip().str.upper()
+    df_m_work = df_malla_dia_rt.copy()
+    df_m_work["SUP_NORM"] = df_m_work[col_malla_sup].apply(norm_sup)
 
-    if col_malla_estado and col_malla_estado in df_malla_sup_clean.columns:
-      df_malla_prog_clean = df_malla_sup_clean[df_malla_sup_clean[col_malla_estado].astype(str).str.strip().str.upper().str.contains("PROG", na=False)]
-      if df_malla_prog_clean.empty:
-        df_malla_prog_clean = df_malla_sup_clean
+    if col_malla_estado and col_malla_estado in df_m_work.columns:
+      mask_prog = df_m_work[col_malla_estado].astype(str).str.strip().str.upper().str.contains("PROG", na=False)
+      df_m_prog = df_m_work[mask_prog]
+      if df_m_prog.empty:
+        df_m_prog = df_m_work
     else:
-      df_malla_prog_clean = df_malla_sup_clean
+      df_m_prog = df_m_work
 
-    prog_counts = df_malla_prog_clean.groupby("SUP_KEY").size().to_dict()
+    prog_by_sup_dict = df_m_prog.groupby("SUP_NORM").size().to_dict()
 
-    if col_malla_log:
-      df_malla_prog_clean["LOG_NUM"] = pd.to_numeric(df_malla_prog_clean[col_malla_log], errors="coerce").fillna(0)
-      asist_counts = df_malla_prog_clean[df_malla_prog_clean["LOG_NUM"] == 1].groupby("SUP_KEY").size().to_dict()
-    else:
-      asist_counts = {}
+    if col_malla_log and col_malla_log in df_m_prog.columns:
+      df_m_prog["LOG_NUM"] = pd.to_numeric(df_m_prog[col_malla_log], errors="coerce").fillna(0)
+      asist_by_sup_dict = df_m_prog[df_m_prog["LOG_NUM"] == 1].groupby("SUP_NORM").size().to_dict()
 
-    for sup in supervisores_tabla:
-      sup_k = sup.strip().upper()
-      prog_malla_per_sup[sup] = prog_counts.get(sup_k, 0)
-      asist_malla_per_sup[sup] = asist_counts.get(sup_k, 0)
+  def get_sup_count(sup_name, count_dict):
+    target_norm = norm_sup(sup_name)
+    if not target_norm or target_norm == "SIN SUPERVISOR":
+      return 0
+    if target_norm in count_dict:
+      return count_dict[target_norm]
+    target_words = set(target_norm.split())
+    best_val = 0
+    for k, val in count_dict.items():
+      if not k:
+        continue
+      k_words = set(k.split())
+      if k_words.issubset(target_words) or target_words.issubset(k_words):
+        return val
+      if len(target_words.intersection(k_words)) >= 2:
+        best_val = val
+    return best_val
 
-  asist_por_sup = {}
   prog_por_sup = {}
+  asist_por_sup = {}
   meta_dia_por_sup = {}
 
   for sup in supervisores_tabla:
-    p_sup = int(prog_malla_per_sup.get(sup, 0))
-    a_sup = int(asist_malla_per_sup.get(sup, 0))
+    p_sup = get_sup_count(sup, prog_by_sup_dict)
+    a_sup = get_sup_count(sup, asist_by_sup_dict)
 
     prog_por_sup[sup] = p_sup
     asist_por_sup[sup] = a_sup
-    
-    if calc_asisten > 0:
+
+    if calc_asisten > 0 and a_sup > 0:
       meta_dia_por_sup[sup] = (a_sup / calc_asisten) * rt_meta_dia_le
+    elif calc_prog > 0 and p_sup > 0:
+      meta_dia_por_sup[sup] = (p_sup / calc_prog) * rt_meta_dia_le
     else:
-      meta_dia_por_sup[sup] = (rt_meta_dia_le / max(1, len(supervisores_tabla)))
+      meta_dia_por_sup[sup] = 0.0
 
   # -------------------------------------------------------------------------
   # 8.2 TABLA 1: RESUMEN GENERAL DEL DÍA POR SUPERVISOR
