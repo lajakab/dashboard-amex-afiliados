@@ -4661,12 +4661,12 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   hora_salida_custom = st.sidebar.time_input("Hora Salida Operación", value=datetime.strptime("19:00", "%H:%M").time(), key="rt_h_salida")
 
   # -------------------------------------------------------------------------
-  # 2. PREPARACIÓN Y DETECCIÓN AVANZADA DE COLUMNAS (MÓDULO 1 LOGIC)
+  # 2. PREPARACIÓN Y DETECCIÓN AVANZADA DE COLUMNAS
   # -------------------------------------------------------------------------
   df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
 
   if not df_vta_rt.empty:
-    # 2.1 Supervisor
+    # 2.1 Estandarización Columna Supervisor
     col_sup = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["SUPERVISOR", "SUPERVISOR_NOMBRE", "NOM_SUPERVISOR", "SUPERVISOR NOMBRE", "SUP", "SUPERVISORES", "NOMBRE_SUPERVISOR"]), None)
     if not col_sup:
       for c in df_vta_rt.columns:
@@ -4674,8 +4674,9 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           col_sup = c
           break
     df_vta_rt["Supervisor"] = df_vta_rt[col_sup].astype(str).str.strip() if col_sup else "SIN SUPERVISOR"
+    df_vta_rt["SUP_CLEAN"] = df_vta_rt["Supervisor"].astype(str).str.strip().str.upper()
 
-    # 2.2 Asesor / Agente
+    # 2.2 Estandarización Columna Asesor / Agente
     col_asesor = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["AGENTE", "ASESOR", "NOMBRE_ASESOR", "NOM_ASESOR", "ASESOR_NOMBRE", "EJECUTIVO", "ASESORES"]), None)
     if not col_asesor:
       for c in df_vta_rt.columns:
@@ -4686,7 +4687,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     df_vta_rt["agente"] = df_vta_rt[col_asesor].astype(str).str.strip() if col_asesor else "SIN ASESOR"
     df_vta_rt["asesor"] = df_vta_rt["agente"]
 
-    # 2.3 Detector Multicapa de Columna Estado
+    # 2.3 Detector y Clasificador de Estados
     col_estado = None
     candidatos_nombre = ["ESTADO", "ESTADO_VENTA", "ESTADO VENTA", "ESTADO_LEAD", "ESTADO LEAD", "ESTADO_FINAL", "ESTATUS", "TIPIFICACION", "TIPIFICACIÓN", "SUBESTADO", "RESULTADO", "DESCRIPCION_ESTADO"]
     for c in df_vta_rt.columns:
@@ -4701,7 +4702,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           col_estado = c
           break
 
-    # Si aún no la halla por nombre, escanea por contenido de texto
     def tiene_palabras_clave(serie):
       sample_str = " ".join(serie.dropna().astype(str).unique()[:25]).upper()
       return any(k in sample_str for k in ["EFECTIV", "CAPTURAD", "CONDICION", "APROBAD", "RECHAZAD", "VENTA", "LEAD"])
@@ -4728,13 +4728,10 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       if not s or s in ["NAN", "NONE", "NULL", "", "-", "0"]:
         return "OTROS"
       
-      # LEAD EFECTIVO
       if any(k in s for k in ["EFECTIV", "APROBAD", "EXITO", "ACEPTAD", "AFILIA", "CONTRAT", "LEAD EFECTIVO"]) or s in ["LE", "VENTA", "OK", "APROBADO", "EFECTIVO"]:
         return "LEAD EFECTIVO"
-      # NO CAPTURADO
       elif any(k in s for k in ["NO CAPT", "NOCAP", "NO_CAP", "NO CAP", "RECHAZ", "CANCEL", "DESIST"]):
         return "NO CAPTURADO"
-      # NO CONDICIONES
       elif any(k in s for k in ["NO COND", "NOCOND", "NO_COND", "NO CUMPLE", "SIN COND"]):
         return "NO CONDICIONES"
       else:
@@ -4753,7 +4750,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       df_vta_rt["F_VTA_DT"] = pd.NaT
       df_vta_rt["F_VTA_DATE"] = None
 
-    # 2.5 Parseo de Hora Seguro (soporta objetos time, strings y timestamps)
+    # 2.5 Parseo de Hora
     col_hora = next((c for c in df_vta_rt.columns if str(c).strip().upper() in ["HORA", "HORA VENTA", "HORA_VENTA", "H_VTA", "HORA_VTA", "TIME", "HORA_REGISTRO", "HORA REGISTRO", "HORA_GESTION", "HORA GESTION"]), None)
 
     def parse_hour_value(val):
@@ -4791,7 +4788,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     
     df_vta_rt["F_VTA_HOUR"] = [rh if rh >= 0 else dh for rh, dh in zip(raw_hours, dt_hours)]
   else:
-    df_vta_rt = pd.DataFrame(columns=["Supervisor", "agente", "asesor", "ESTADO_CAT", "ESTADO", "F_VTA_DT", "F_VTA_DATE", "F_VTA_HOUR"])
+    df_vta_rt = pd.DataFrame(columns=["Supervisor", "SUP_CLEAN", "agente", "asesor", "ESTADO_CAT", "ESTADO", "F_VTA_DT", "F_VTA_DATE", "F_VTA_HOUR"])
 
   # -------------------------------------------------------------------------
   # 3. FILTROS DEPENDIENTES EN PANTALLA (FECHA POR DEFECTO = HOY)
@@ -4835,7 +4832,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     sup_sel_rt = st.selectbox("Supervisor:", options=sups_rt_disp, index=0, key="rt_sup_sel")
 
   if sup_sel_rt != "Todos" and not df_vta_dia_rt.empty:
-    df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup_sel_rt]
+    df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_sel_rt.strip().upper()]
 
   # Asesores
   agts_rt_set = set()
@@ -5036,7 +5033,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 6. CUADRO REAL TIME X HORAS (MATRIZ HORARIA DESGLOSADA)
+  # 6. CUADRO REAL TIME X HORAS (CAMPAMENTO GENERAL)
   # -------------------------------------------------------------------------
   st.subheader("📋 Cuadro Real Time x Horas")
 
@@ -5140,10 +5137,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 7. TABLA REAL TIME X HORAS X SUPERVISOR
+  # 7. CUADROS POR SUPERVISOR (RESUMEN GENERAL Y HORARIO DETALLADO)
   # -------------------------------------------------------------------------
-  st.subheader("🧑‍💼 Resumen Real Time por Hora y Supervisor")
-
   supervisores_tabla = sorted([s for s in list(sups_rt_set) if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]])
   if sup_sel_rt != "Todos":
     supervisores_tabla = [sup_sel_rt]
@@ -5152,22 +5147,166 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     supervisores_tabla = ["GENERAL"]
 
   num_sups = max(1, len(supervisores_tabla))
-  meta_le_sup_dia = rt_meta_dia_le / num_sups
+
+  # 7.1 CALCULAR ASESORES Y METAS DEL DÍA POR SUPERVISOR
+  agts_por_sup = {}
+  for sup in supervisores_tabla:
+    if sup == "GENERAL":
+      agts_por_sup[sup] = rt_asesores_asisten
+    else:
+      sub_s = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup.strip().upper()] if not df_vta_dia_rt.empty else pd.DataFrame()
+      n_agts = sub_s["agente"].nunique() if not sub_s.empty else 0
+      agts_por_sup[sup] = n_agts
+
+  tot_agts_encontrados = sum(agts_por_sup.values())
+
+  asist_por_sup = {}
+  meta_dia_por_sup = {}
+  for sup in supervisores_tabla:
+    if tot_agts_encontrados > 0:
+      pct_share = agts_por_sup[sup] / tot_agts_encontrados
+    else:
+      pct_share = 1.0 / num_sups
+    
+    # Asistencia proporcional estimada
+    asist_est = round(pct_share * rt_asesores_asisten, 1) if sup != "GENERAL" else float(rt_asesores_asisten)
+    asist_por_sup[sup] = max(1.0, asist_est) if rt_asesores_asisten > 0 else 1.0
+    
+    # Meta del día prorrateada por la participación de asesores
+    meta_dia_por_sup[sup] = pct_share * rt_meta_dia_le
+
+  # -------------------------------------------------------------------------
+  # 7.2 TABLA 1: RESUMEN GENERAL DEL DÍA POR SUPERVISOR
+  # -------------------------------------------------------------------------
+  st.subheader("🧑‍💼 Resumen General del Día por Supervisor")
+
+  rows_sup_gen = []
+  for sup in supervisores_tabla:
+    sup_clean_key = sup.strip().upper()
+    if sup == "GENERAL":
+      sub_sup = df_vta_dia_rt.copy()
+    else:
+      sub_sup = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_clean_key] if not df_vta_dia_rt.empty else pd.DataFrame()
+
+    tram_g = float(len(sub_sup))
+    if not sub_sup.empty:
+      le_g = float((sub_sup["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
+      no_cap_g = float((sub_sup["ESTADO_CAT"] == "NO CAPTURADO").sum())
+      no_cond_g = float((sub_sup["ESTADO_CAT"] == "NO CONDICIONES").sum())
+      otros_g = float((sub_sup["ESTADO_CAT"] == "OTROS").sum())
+    else:
+      le_g = no_cap_g = no_cond_g = otros_g = 0.0
+
+    meta_sup_d = meta_dia_por_sup[sup]
+    asist_sup_d = asist_por_sup[sup]
+
+    pct_le_g = (le_g / tram_g) if tram_g > 0 else 0.0
+    pct_cumpl_g = (le_g / meta_sup_d) if meta_sup_d > 0 else 0.0
+    sph_g = (le_g / asist_sup_d) if asist_sup_d > 0 else 0.0
+
+    rows_sup_gen.append({
+        "Supervisor": sup,
+        "Asesores Asisten": asist_sup_d,
+        "Meta Día LE": meta_sup_d,
+        "Trámites": tram_g,
+        "LE": le_g,
+        "No Cap": no_cap_g,
+        "No Cond": no_cond_g,
+        "Otros": otros_g,
+        "% LE": pct_le_g,
+        "% Cumpl Día": pct_cumpl_g,
+        "SPH": sph_g
+    })
+
+  df_sup_gen = pd.DataFrame(rows_sup_gen)
+
+  if not df_sup_gen.empty:
+    tot_sup_g = df_sup_gen.sum(numeric_only=True).to_dict()
+    tot_sup_g["Supervisor"] = "TOTAL GENERAL"
+    tot_sup_g["Asesores Asisten"] = rt_asesores_asisten
+    tot_sup_g["Meta Día LE"] = rt_meta_dia_le
+    tot_sup_g["% LE"] = (tot_sup_g["LE"] / tot_sup_g["Trámites"]) if tot_sup_g.get("Trámites", 0) > 0 else 0.0
+    tot_sup_g["% Cumpl Día"] = (tot_sup_g["LE"] / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0
+    tot_sup_g["SPH"] = (tot_sup_g["LE"] / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+
+    df_sup_gen_full = pd.concat([df_sup_gen, pd.DataFrame([tot_sup_g])], ignore_index=True)
+
+    format_sup_gen = {
+        "Asesores Asisten": "{:,.1f}",
+        "Meta Día LE": "{:,.1f}",
+        "Trámites": "{:,.0f}",
+        "LE": "{:,.0f}",
+        "No Cap": "{:,.0f}",
+        "No Cond": "{:,.0f}",
+        "Otros": "{:,.0f}",
+        "% LE": "{:.1%}",
+        "% Cumpl Día": "{:.1%}",
+        "SPH": "{:.2f}"
+    }
+
+    def aplicar_condicionales_sup_gen(df_input):
+      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
+      for idx, row in df_input.iterrows():
+        if row["Supervisor"] == "TOTAL GENERAL":
+          styles.loc[idx, :] = "font-weight: bold; background-color: #f0f2f6; text-align: center !important;"
+          continue
+        for col in df_input.columns:
+          cell_style = "text-align: center !important;"
+          val = row[col]
+          if isinstance(val, (int, float, np.number)):
+            if col == "LE":
+              cell_style += " background-color: #eff6ff; color: #1d4ed8; font-weight: bold;"
+            elif col == "% Cumpl Día":
+              if val >= 1.0: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              elif val >= 0.7: cell_style += " background-color: #fef3c7; color: #b45309;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+            elif col == "SPH":
+              if val >= rt_sph_esperado: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+          styles.loc[idx, col] = cell_style
+      return styles
+
+    styler_sup_gen = (
+        df_sup_gen_full.style.format(format_sup_gen)
+        .set_properties(**{"text-align": "center !important", "font-size": "13px"})
+        .apply(aplicar_condicionales_sup_gen, axis=None)
+    )
+
+    st.dataframe(styler_sup_gen, use_container_width=True, hide_index=True)
+
+  st.divider()
+
+  # -------------------------------------------------------------------------
+  # 7.3 TABLA 2: RESUMEN REAL TIME POR HORA Y SUPERVISOR (DESGLOSE HORARIO)
+  # -------------------------------------------------------------------------
+  st.subheader("⏰ Resumen Real Time por Hora y Supervisor")
+
+  col_f_sup_sub1, col_f_sup_sub2 = st.columns([2, 2])
+  with col_f_sup_sub1:
+    sup_filtro_tabla = st.selectbox(
+        "🔍 Filtrar Tabla Horaria por Supervisor:",
+        options=["Todos"] + supervisores_tabla,
+        index=0,
+        key="rt_sup_filtro_tabla_horaria"
+    )
+
+  sups_eval_horaria = supervisores_tabla if sup_filtro_tabla == "Todos" else [sup_filtro_tabla]
 
   rows_rt_sup = []
-  for sup in supervisores_tabla:
-    if not df_vta_dia_rt.empty and "Supervisor" in df_vta_dia_rt.columns:
-      if sup == "GENERAL":
-        sub_sup_vta = df_vta_dia_rt.copy()
-      else:
-        sub_sup_vta = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup]
+  for sup in sups_eval_horaria:
+    sup_clean_key = sup.strip().upper()
+    if sup == "GENERAL":
+      sub_sup_vta = df_vta_dia_rt.copy()
     else:
-      sub_sup_vta = pd.DataFrame()
+      sub_sup_vta = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_clean_key] if not df_vta_dia_rt.empty else pd.DataFrame()
+
+    meta_sup_d = meta_dia_por_sup[sup]
+    asist_sup_d = asist_por_sup[sup]
 
     for h in horas_ordenadas:
       hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
       peso_h = pesos_base.get(h, 0.0)
-      meta_le_sup_h = peso_h * meta_le_sup_dia
+      meta_le_sup_h = peso_h * meta_sup_d
 
       sub_sup_h = sub_sup_vta[sub_sup_vta["F_VTA_HOUR"] == h] if not sub_sup_vta.empty else pd.DataFrame()
 
@@ -5182,9 +5321,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
       pct_le_s = (le_s / tram_s) if tram_s > 0 else 0.0
       pct_cumpl_sup_h = (le_s / meta_le_sup_h) if meta_le_sup_h > 0 else 0.0
-      
-      asist_sup_est = max(1.0, rt_asesores_asisten / num_sups)
-      sph_s = (le_s / asist_sup_est) if asist_sup_est > 0 else 0.0
+      sph_s = (le_s / asist_sup_d) if asist_sup_d > 0 else 0.0
 
       rows_rt_sup.append({
           "Supervisor": sup,
@@ -5206,10 +5343,14 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     tot_sup_rt = df_rt_sup.sum(numeric_only=True).to_dict()
     tot_sup_rt["Supervisor"] = "TOTAL GENERAL"
     tot_sup_rt["Hora"] = "TOTAL"
-    tot_sup_rt["Meta LE Sup Hora"] = rt_meta_dia_le
+    
+    meta_total_tabla = sum([meta_dia_por_sup[s] for s in sups_eval_horaria])
+    asist_total_tabla = sum([asist_por_sup[s] for s in sups_eval_horaria])
+    
+    tot_sup_rt["Meta LE Sup Hora"] = meta_total_tabla
     tot_sup_rt["% LE"] = (tot_sup_rt["LE"] / tot_sup_rt["Trámites"]) if tot_sup_rt.get("Trámites", 0) > 0 else 0.0
-    tot_sup_rt["% Cumpl Hora"] = (tot_sup_rt["LE"] / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0
-    tot_sup_rt["SPH"] = (tot_sup_rt["LE"] / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+    tot_sup_rt["% Cumpl Hora"] = (tot_sup_rt["LE"] / meta_total_tabla) if meta_total_tabla > 0 else 0.0
+    tot_sup_rt["SPH"] = (tot_sup_rt["LE"] / asist_total_tabla) if asist_total_tabla > 0 else 0.0
 
     df_rt_sup_full = pd.concat([df_rt_sup, pd.DataFrame([tot_sup_rt])], ignore_index=True)
 
