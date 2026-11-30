@@ -5218,61 +5218,66 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   if not supervisores_tabla:
     supervisores_tabla = ["GENERAL"]
 
-  # 8.1 CÁLCULO DE PLANTILLA POR SUPERVISOR DESDE MALLA DÍA (COLS G, P, AT)
-  def norm_sup(val):
-    if pd.isna(val) or val is None:
-      return ""
-    s = str(val).strip().upper()
+  # 8.1 FUNCIONES DE MATCHING AVANZADO DE SUPERVISORES ENTRE HOJAS (MALLA VS VENTAS)
+  def clean_name_tokens(name):
+    if pd.isna(name) or name is None:
+      return set()
+    s = str(name).strip().upper()
     for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
       s = s.replace(orig, dest)
-    return " ".join(s.split())
+    s = "".join(c if c.isalnum() else " " for c in s)
+    words = [w for w in s.split() if len(w) > 1]
+    return set(words)
 
-  prog_by_sup_dict = {}
-  asist_by_sup_dict = {}
+  def supervisor_names_match(name1, name2):
+    t1 = clean_name_tokens(name1)
+    t2 = clean_name_tokens(name2)
+    if not t1 or not t2:
+      return False
+    if t1 == t2:
+      return True
+    common = t1.intersection(t2)
+    min_required = min(2, len(t1), len(t2))
+    return len(common) >= min_required
 
-  if not df_malla_dia_rt.empty and col_malla_sup:
+  # Filtrado de Malla Día para registros en estado "Programado" (Col P)
+  if not df_malla_dia_rt.empty:
     df_m_work = df_malla_dia_rt.copy()
-    df_m_work["SUP_NORM"] = df_m_work[col_malla_sup].apply(norm_sup)
-
     if col_malla_estado and col_malla_estado in df_m_work.columns:
       mask_prog = df_m_work[col_malla_estado].astype(str).str.strip().str.upper().str.contains("PROG", na=False)
-      df_m_prog = df_m_work[mask_prog]
-      if df_m_prog.empty:
-        df_m_prog = df_m_work
+      df_m_prog_base = df_m_work[mask_prog]
+      if df_m_prog_base.empty:
+        df_m_prog_base = df_m_work
     else:
-      df_m_prog = df_m_work
-
-    prog_by_sup_dict = df_m_prog.groupby("SUP_NORM").size().to_dict()
-
-    if col_malla_log and col_malla_log in df_m_prog.columns:
-      df_m_prog["LOG_NUM"] = pd.to_numeric(df_m_prog[col_malla_log], errors="coerce").fillna(0)
-      asist_by_sup_dict = df_m_prog[df_m_prog["LOG_NUM"] == 1].groupby("SUP_NORM").size().to_dict()
-
-  def get_sup_count(sup_name, count_dict):
-    target_norm = norm_sup(sup_name)
-    if not target_norm or target_norm == "SIN SUPERVISOR":
-      return 0
-    if target_norm in count_dict:
-      return count_dict[target_norm]
-    target_words = set(target_norm.split())
-    best_val = 0
-    for k, val in count_dict.items():
-      if not k:
-        continue
-      k_words = set(k.split())
-      if k_words.issubset(target_words) or target_words.issubset(k_words):
-        return val
-      if len(target_words.intersection(k_words)) >= 2:
-        best_val = val
-    return best_val
+      df_m_prog_base = df_m_work
+  else:
+    df_m_prog_base = pd.DataFrame()
 
   prog_por_sup = {}
   asist_por_sup = {}
   meta_dia_por_sup = {}
 
   for sup in supervisores_tabla:
-    p_sup = get_sup_count(sup, prog_by_sup_dict)
-    a_sup = get_sup_count(sup, asist_by_sup_dict)
+    if sup == "SIN SUPERVISOR" or sup == "GENERAL":
+      prog_por_sup[sup] = 0
+      asist_por_sup[sup] = 0
+      meta_dia_por_sup[sup] = 0.0
+      continue
+
+    if not df_m_prog_base.empty and col_malla_sup and col_malla_sup in df_m_prog_base.columns:
+      malla_sups = df_m_prog_base[col_malla_sup].astype(str)
+      mask_sup = malla_sups.apply(lambda m_s: supervisor_names_match(sup, m_s))
+      df_sup_m = df_m_prog_base[mask_sup]
+
+      p_sup = int(len(df_sup_m))
+      if col_malla_log and col_malla_log in df_sup_m.columns:
+        log_s = pd.to_numeric(df_sup_m[col_malla_log], errors="coerce").fillna(0)
+        a_sup = int((log_s == 1).sum())
+      else:
+        a_sup = p_sup
+    else:
+      p_sup = 0
+      a_sup = 0
 
     prog_por_sup[sup] = p_sup
     asist_por_sup[sup] = a_sup
