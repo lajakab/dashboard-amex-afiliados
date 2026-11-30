@@ -307,8 +307,9 @@ opcion_hoja = st.sidebar.radio(
         "👥 Operación - Asesores & Supervisores",
         "🗓️ Módulo 3: Productividad Diaria",
         "🧑‍💼 Módulo 4: Análisis Supervisor",
-        "5. Promedio General del Asesor"  # <-- AGREGAR ESTA OPCIÓN AQUI
-    ]
+        "5. Promedio General del Asesor",
+        "6. ⏱️ Real Time Productividad",  # <-- AGREGAR ESTA LÍNEA
+    ],
 )
 # =========================================================================
 # 📊 MÓDULO 1: INFORME GERENCIAL POR DÍA (SIN NINGÚN CAMBIO)
@@ -4631,3 +4632,491 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         )
         fig_bar.update_traces(textposition='outside')
         st.plotly_chart(fig_bar, use_container_width=True)
+# =========================================================================
+# ⏱️ MÓDULO 6: REAL TIME PRODUCTIVIDAD
+# =========================================================================
+elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
+  st.header("⏱️ Módulo 6: Real Time Productividad")
+  st.caption("Monitoreo en tiempo real de avance horario, cumplimiento de leads, productividad SPH y asistencia de operación.")
+
+  # -------------------------------------------------------------------------
+  # 1. FILTROS Y CONTROLES MANUALES EN LA BARRA LATERAL IZQUIERDA
+  # -------------------------------------------------------------------------
+  st.sidebar.header("⏱️ Control Manual Real Time")
+  
+  rt_meta_dia_le = st.sidebar.number_input("Meta día LE", min_value=0, value=200, step=10, key="rt_meta_dia_le")
+  rt_meta_le_asesor = st.sidebar.number_input("Meta LE del día Asesor", min_value=0.0, value=4.10, step=0.10, format="%.2f", key="rt_meta_le_asesor")
+  rt_asesores_prog = st.sidebar.number_input("Asesores programados", min_value=0, value=50, step=1, key="rt_asesores_prog")
+  rt_asesores_asisten = st.sidebar.number_input("Asisten", min_value=0, value=48, step=1, key="rt_asesores_asisten")
+  rt_ausencias = st.sidebar.number_input("Ausencias", min_value=0, value=2, step=1, key="rt_ausencias")
+  rt_incapacidades = st.sidebar.number_input("Incapacidades", min_value=0, value=0, step=1, key="rt_incapacidades")
+  rt_renuncias = st.sidebar.number_input("Renuncias", min_value=0, value=0, step=1, key="rt_renuncias")
+  rt_retiros = st.sidebar.number_input("Retiros", min_value=0, value=0, step=1, key="rt_retiros")
+  rt_otros_aus = st.sidebar.number_input("Otros", min_value=0, value=0, step=1, key="rt_otros_aus")
+  
+  rt_sph_esperado = st.sidebar.number_input("SPH Esperado", min_value=0.0, value=0.63, step=0.05, format="%.2f", key="rt_sph_esperado")
+
+  st.sidebar.subheader("⏰ Configuración de Horario Especial")
+  hora_ingreso_custom = st.sidebar.time_input("Hora Ingreso Operación", value=datetime.strptime("09:00", "%H:%M").time(), key="rt_h_ingreso")
+  hora_salida_custom = st.sidebar.time_input("Hora Salida Operación", value=datetime.strptime("19:00", "%H:%M").time(), key="rt_h_salida")
+
+  # -------------------------------------------------------------------------
+  # 2. FILTROS DEPENDIENTES EN PANTALLA (FECHA, SUPERVISOR, ASESOR)
+  # -------------------------------------------------------------------------
+  st.markdown("##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)")
+  
+  df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
+  
+  # Extraer fechas válidas
+  if not df_vta_rt.empty and "F_VTA" in df_vta_rt.columns:
+    fechas_rt_disp = sorted(pd.to_datetime(df_vta_rt["F_VTA"], errors="coerce").dt.date.dropna().unique())
+  else:
+    fechas_rt_disp = [date.today()]
+
+  col_f_rt1, col_f_rt2, col_f_rt3 = st.columns(3)
+
+  with col_f_rt1:
+    fecha_sel_rt = st.selectbox(
+        "📅 Seleccione Fecha del Día:",
+        options=fechas_rt_disp,
+        format_func=lambda d: d.strftime("%Y-%m-%d (%A)"),
+        index=len(fechas_rt_disp) - 1,
+        key="rt_fecha_dia_sel"
+    )
+
+  # Filtrar data por fecha seleccionada
+  col_fvta_raw_idx = next((i for i, c in enumerate(df_vta_rt.columns) if str(c).strip().upper() in ["FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA"]), 4)
+  df_vta_rt["F_VTA_DT"] = pd.to_datetime(df_vta_rt.iloc[:, col_fvta_raw_idx], errors="coerce")
+  df_vta_rt["F_VTA_DATE"] = df_vta_rt["F_VTA_DT"].dt.date
+  df_vta_rt["F_VTA_HOUR"] = df_vta_rt["F_VTA_DT"].dt.hour
+
+  df_vta_dia_rt = df_vta_rt[df_vta_rt["F_VTA_DATE"] == fecha_sel_rt].copy()
+
+  # Mapear Supervisores dependientes
+  sups_rt_set = set()
+  if "Supervisor" in df_vta_rt.columns:
+    sups_rt_set.update(df_vta_rt["Supervisor"].dropna().astype(str).str.strip().unique())
+  if not df_distribucion.empty and "Supervisor" in df_distribucion.columns:
+    sups_rt_set.update(df_distribucion["Supervisor"].dropna().astype(str).str.strip().unique())
+
+  sups_rt_disp = ["Todos"] + sorted([s for s in sups_rt_set if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]])
+
+  with col_f_rt2:
+    sup_sel_rt = st.selectbox("Supervisor:", options=sups_rt_disp, index=0, key="rt_sup_sel")
+
+  if sup_sel_rt != "Todos":
+    df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup_sel_rt]
+
+  # Mapear Asesores dependientes
+  agts_rt_set = set()
+  if "agente" in df_vta_dia_rt.columns:
+    agts_rt_set.update(df_vta_dia_rt["agente"].dropna().astype(str).str.strip().unique())
+  elif "asesor" in df_vta_dia_rt.columns:
+    agts_rt_set.update(df_vta_dia_rt["asesor"].dropna().astype(str).str.strip().unique())
+
+  agts_rt_disp = ["Todos"] + sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-"]])
+
+  with col_f_rt3:
+    asesor_sel_rt = st.selectbox("Asesor:", options=agts_rt_disp, index=0, key="rt_asesor_sel")
+
+  if asesor_sel_rt != "Todos":
+    if "agente" in df_vta_dia_rt.columns:
+      df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["agente"].astype(str).str.strip() == asesor_sel_rt]
+    elif "asesor" in df_vta_dia_rt.columns:
+      df_vta_dia_rt = df_vta_dia_rt[df_vta_dia_rt["asesor"].astype(str).str.strip() == asesor_sel_rt]
+
+  st.markdown("---")
+
+  # -------------------------------------------------------------------------
+  # 3. CUADRO DE ASISTENCIA Y % DE AUSENTISMO (TARJETAS + TABLA)
+  # -------------------------------------------------------------------------
+  st.subheader("👥 Asistencia del Día")
+  
+  pct_ausentismo_rt = ((rt_asesores_prog - rt_asesores_asisten) / rt_asesores_prog * 100.0) if rt_asesores_prog > 0 else 0.0
+
+  col_as1, col_as2 = st.columns([3, 1])
+
+  with col_as1:
+    st.markdown(
+        f"""
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center;">
+                <div class="kpi-title">Programados</div>
+                <div class="kpi-value">{rt_asesores_prog}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center; border-left: 4px solid #22c55e;">
+                <div class="kpi-title">Asistencias</div>
+                <div class="kpi-value" style="color:#15803d;">{rt_asesores_asisten}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center; border-left: 4px solid #ef4444;">
+                <div class="kpi-title">Ausencias</div>
+                <div class="kpi-value" style="color:#b91c1c;">{rt_ausencias}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center;">
+                <div class="kpi-title">Incapacidades</div>
+                <div class="kpi-value">{rt_incapacidades}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center;">
+                <div class="kpi-title">Renuncias</div>
+                <div class="kpi-value">{rt_renuncias}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center;">
+                <div class="kpi-title">Retiros</div>
+                <div class="kpi-value">{rt_retiros}</div>
+            </div>
+            <div class="kpi-card" style="flex: 1; min-width: 110px; text-align: center;">
+                <div class="kpi-title">Otros</div>
+                <div class="kpi-value">{rt_otros_aus}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+  with col_as2:
+    badg_aus = "kpi-badge-danger" if pct_ausentismo_rt > 5.0 else "kpi-badge-success"
+    st.markdown(
+        f"""
+        <div class="kpi-card" style="text-align: center; padding: 16px 10px;">
+            <div class="kpi-title">% Ausentismo Operativo</div>
+            <div class="kpi-value"><span class="{badg_aus}">{pct_ausentismo_rt:.1f}%</span></div>
+            <div class="kpi-subtext">Fórmula: (Prog - Asist) / Prog</div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+  st.divider()
+
+  # -------------------------------------------------------------------------
+  # 4. TARJETAS DE INDICADORES REAL TIME (ESTILO MÓDULO 1)
+  # -------------------------------------------------------------------------
+  st.subheader("📊 Métricas de Cumplimiento Real Time")
+
+  le_real_dia = float((df_vta_dia_rt["ESTADO"] == "LEAD EFECTIVO").sum()) if not df_vta_dia_rt.empty else 0.0
+  tramites_real_dia = float(len(df_vta_dia_rt)) if not df_vta_dia_rt.empty else 0.0
+
+  pct_cumpl_dia = (le_real_dia / rt_meta_dia_le * 100.0) if rt_meta_dia_le > 0 else 0.0
+
+  # Lógica de hora de corte actual
+  hora_actual_now = datetime.now().hour
+  if fecha_sel_rt == date.today():
+    hora_corte_actual = max(9, min(hora_actual_now, 18))
+  else:
+    hora_corte_actual = 18
+
+  # Pesos por hora según día de la semana
+  dow_sel = fecha_sel_rt.weekday()  # 0=Lun, 3=Jue, 4=Vie, 5=Sáb
+  if dow_sel <= 3:
+    # Lunes a Jueves
+    pesos_base = {
+        9: 0.03, 10: 0.12, 11: 0.14, 12: 0.10, 13: 0.10,
+        14: 0.10, 15: 0.10, 16: 0.12, 17: 0.14, 18: 0.05
+    }
+  elif dow_sel == 4:
+    # Viernes (hasta las 5:00 p.m. / 17:00, distribuye 5% en todo el día equitativamente +0.555% por hora)
+    pesos_base = {
+        9: 0.0355, 10: 0.1255, 11: 0.1455, 12: 0.1055, 13: 0.1055,
+        14: 0.1055, 15: 0.1055, 16: 0.1255, 17: 0.1455
+    }
+  else:
+    # Sábados (10:00 a 13:00 de manera equitativa = 25% c/u)
+    pesos_base = {10: 0.25, 11: 0.25, 12: 0.25, 13: 0.25}
+
+  # Meta acumulada al corte
+  meta_acum_corte = sum([pesos_base.get(h, 0.0) * rt_meta_dia_le for h in pesos_base if h <= hora_corte_actual])
+  le_acum_corte = float((df_vta_dia_rt[(df_vta_dia_rt["ESTADO"] == "LEAD EFECTIVO") & (df_vta_dia_rt["F_VTA_HOUR"] <= hora_corte_actual)]["ESTADO"]).count()) if not df_vta_dia_rt.empty else 0.0
+
+  gap_corte = le_acum_corte - meta_acum_corte
+  pct_cumpl_corte = (le_acum_corte / meta_acum_corte * 100.0) if meta_acum_corte > 0 else 0.0
+
+  # SPH promedio real del día
+  sph_real_dia = (le_real_dia / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+  desv_sph = sph_real_dia - rt_sph_esperado
+
+  # Estatus de Asesores por cumplimiento
+  col_agt_kpi = "agente" if "agente" in df_vta_dia_rt.columns else "asesor"
+  if not df_vta_dia_rt.empty and col_agt_kpi in df_vta_dia_rt.columns:
+    agts_grouped = df_vta_dia_rt[df_vta_dia_rt["ESTADO"] == "LEAD EFECTIVO"].groupby(col_agt_kpi).size().reset_index(name="LE")
+    if "Supervisor" in df_vta_dia_rt.columns:
+      agts_sups = df_vta_dia_rt.groupby(col_agt_kpi)["Supervisor"].last().reset_index()
+      agts_grouped = pd.merge(agts_grouped, agts_sups, on=col_agt_kpi, how="left")
+    else:
+      agts_grouped["Supervisor"] = "-"
+  else:
+    agts_grouped = pd.DataFrame(columns=[col_agt_kpi, "LE", "Supervisor"])
+
+  # Añadir asesores de plantilla que están en ceros
+  todos_agts_lista = sorted([a for a in agts_rt_set if a and a.upper() not in ["NAN", "NONE", "-"]])
+  agts_con_venta = set(agts_grouped[col_agt_kpi].unique()) if not agts_grouped.empty else set()
+  agts_en_ceros = [a for a in todos_agts_lista if a not in agts_con_venta]
+
+  df_ceros = pd.DataFrame({col_agt_kpi: agts_en_ceros, "LE": 0, "Supervisor": "-"})
+  agts_full_eval = pd.concat([agts_grouped, df_ceros], ignore_index=True)
+  agts_full_eval["% Cumpl"] = (agts_full_eval["LE"] / rt_meta_le_asesor * 100.0) if rt_meta_le_asesor > 0 else 0.0
+
+  num_cumplen = int((agts_full_eval["% Cumpl"] >= 100.0).sum())
+  num_mas_50 = int(((agts_full_eval["% Cumpl"] >= 50.0) & (agts_full_eval["% Cumpl"] < 100.0)).sum())
+  num_menos_50 = int(((agts_full_eval["% Cumpl"] < 50.0) & (agts_full_eval["LE"] > 0)).sum())
+  num_ceros = int((agts_full_eval["LE"] == 0).sum())
+
+  col_kr1, col_kr2, col_kr3, col_kr4 = st.columns(4)
+
+  with col_kr1:
+    badg_le = "kpi-badge-danger" if pct_cumpl_dia < 80.0 else ("kpi-badge-warning" if pct_cumpl_dia < 100.0 else "kpi-badge-success")
+    st.markdown(
+        f"""<div class="kpi-card">
+            <div class="kpi-title">Leads Efectivos del Día</div>
+            <div class="kpi-value">{int(le_real_dia):,}</div>
+            <div class="kpi-subtext">Meta Día: <b>{int(rt_meta_dia_le):,}</b></div>
+            <div class="kpi-subtext">Cumplimiento Día: <span class="{badg_le}">{pct_cumpl_dia:.1f}%</span></div>
+            {render_pila_bar(pct_cumpl_dia / 100.0)}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+  with col_kr2:
+    badg_gap = "kpi-badge-danger" if gap_corte < 0 else "kpi-badge-success"
+    badg_corte = "kpi-badge-danger" if pct_cumpl_corte < 80.0 else ("kpi-badge-warning" if pct_cumpl_corte < 100.0 else "kpi-badge-success")
+    st.markdown(
+        f"""<div class="kpi-card">
+            <div class="kpi-title">Cumplimiento al Corte ({hora_corte_actual}:00)</div>
+            <div class="kpi-value"><span class="{badg_gap}">{int(gap_corte):+,} GAP</span></div>
+            <div class="kpi-subtext">Esperado al Corte: <b>{int(meta_acum_corte):,} LE</b></div>
+            <div class="kpi-subtext">Cumpl. al Corte: <span class="{badg_corte}">{pct_cumpl_corte:.1f}%</span></div>
+            {render_pila_bar(pct_cumpl_corte / 100.0)}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+  with col_kr3:
+    badg_sph = "kpi-badge-danger" if desv_sph < 0 else "kpi-badge-success"
+    st.markdown(
+        f"""<div class="kpi-card">
+            <div class="kpi-title">Productividad SPH / Media</div>
+            <div class="kpi-value">{sph_real_dia:.2f}</div>
+            <div class="kpi-subtext">SPH Esperado: <b>{rt_sph_esperado:.2f}</b></div>
+            <div class="kpi-subtext">Desviación: <span class="{badg_sph}">{desv_sph:+.2f} SPH</span></div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+  with col_kr4:
+    st.markdown(
+        f"""<div class="table-card">
+            <div class="table-card-row"><span>En Cumplimiento (≥100%):</span> <b style="color:#22c55e;">{num_cumplen}</b></div>
+            <div class="table-card-row"><span>Avance (>50%):</span> <b style="color:#f59e0b;">{num_mas_50}</b></div>
+            <div class="table-card-row"><span>Bajo (<50%):</span> <b style="color:#ef4444;">{num_menos_50}</b></div>
+            <div class="table-card-row"><span>En Ceros (0 LE):</span> <b style="color:#991b1b;">{num_ceros}</b></div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+  # Desplegable para revisar detalle de asesores en ceros
+  with st.expander("🔍 Ver detalle de Asesores en Ceros (0 LE)", expanded=False):
+    df_ceros_view = agts_full_eval[agts_full_eval["LE"] == 0][[col_agt_kpi, "Supervisor", "LE"]].reset_index(drop=True)
+    df_ceros_view.columns = ["Asesor", "Supervisor", "LE Efectivos"]
+    st.dataframe(df_ceros_view, use_container_width=True, hide_index=True)
+
+  st.divider()
+
+  # -------------------------------------------------------------------------
+  # 5. CUADRO REAL TIME X HORAS (MATRIZ DESCOMPOSICIÓN HORARIA)
+  # -------------------------------------------------------------------------
+  st.subheader("📋 Cuadro Real Time x Horas")
+
+  horas_ordenadas = sorted(list(pesos_base.keys()))
+
+  rows_rt_horas = []
+  for h in horas_ordenadas:
+    hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
+    peso_h = pesos_base.get(h, 0.0)
+    meta_le_h = peso_h * rt_meta_dia_le
+
+    sub_h = df_vta_dia_rt[df_vta_dia_rt["F_VTA_HOUR"] == h] if not df_vta_dia_rt.empty else pd.DataFrame()
+
+    tram_h = float(len(sub_h))
+    le_h = float((sub_h["ESTADO"] == "LEAD EFECTIVO").sum()) if not sub_h.empty else 0.0
+    no_cap_h = float((sub_h["ESTADO"] == "LEAD NO CAPTURADO").sum()) if not sub_h.empty else 0.0
+    no_cond_h = float((sub_h["ESTADO"] == "LEAD NO CONDICIONES").sum()) if not sub_h.empty else 0.0
+    otros_h = float((~sub_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "LEAD NO CONDICIONES", "", "NAN"])).sum()) if not sub_h.empty else 0.0
+
+    pct_le_h = (le_h / tram_h) if tram_h > 0 else 0.0
+    pct_cumpl_le_h = (le_h / meta_le_h) if meta_le_h > 0 else 0.0
+    sph_h = (le_h / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+
+    rows_rt_horas.append({
+        "Hora": hora_str,
+        "Peso": peso_h,
+        "Meta LE Hora": meta_le_h,
+        "Trámites": tram_h,
+        "LE": le_h,
+        "No Cap": no_cap_h,
+        "No Cond": no_cond_h,
+        "Otros": otros_h,
+        "% LE": pct_le_h,
+        "% Cumpl Hora": pct_cumpl_le_h,
+        "SPH": sph_h
+    })
+
+  df_rt_horas = pd.DataFrame(rows_rt_horas)
+
+  if not df_rt_horas.empty:
+    tot_h = df_rt_horas.sum(numeric_only=True).to_dict()
+    tot_h["Hora"] = "TOTAL"
+    tot_h["Peso"] = 1.0
+    tot_h["Meta LE Hora"] = rt_meta_dia_le
+    tot_h["% LE"] = (tot_h["LE"] / tot_h["Trámites"]) if tot_h.get("Trámites", 0) > 0 else 0.0
+    tot_h["% Cumpl Hora"] = (tot_h["LE"] / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0
+    tot_h["SPH"] = (tot_h["LE"] / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+
+    df_rt_horas_full = pd.concat([df_rt_horas, pd.DataFrame([tot_h])], ignore_index=True)
+
+    format_rt_h = {
+        "Peso": "{:.1%}",
+        "Meta LE Hora": "{:,.1f}",
+        "Trámites": "{:,.0f}",
+        "LE": "{:,.0f}",
+        "No Cap": "{:,.0f}",
+        "No Cond": "{:,.0f}",
+        "Otros": "{:,.0f}",
+        "% LE": "{:.1%}",
+        "% Cumpl Hora": "{:.1%}",
+        "SPH": "{:.2f}"
+    }
+
+    def aplicar_condicionales_rt_horas(df_input):
+      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
+      for idx, row in df_input.iterrows():
+        if row["Hora"] == "TOTAL":
+          styles.loc[idx, :] = "font-weight: bold; background-color: #f0f2f6; text-align: center !important;"
+          continue
+        for col in df_input.columns:
+          cell_style = "text-align: center !important;"
+          val = row[col]
+          if isinstance(val, (int, float, np.number)):
+            if col == "LE":
+              cell_style += " background-color: #eff6ff; color: #1d4ed8; font-weight: bold;"
+            elif col == "% Cumpl Hora":
+              if val >= 1.0: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              elif val >= 0.7: cell_style += " background-color: #fef3c7; color: #b45309;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+            elif col == "SPH":
+              if val >= rt_sph_esperado: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+          styles.loc[idx, col] = cell_style
+      return styles
+
+    styler_rt_h = (
+        df_rt_horas_full.style.format(format_rt_h)
+        .set_properties(**{"text-align": "center !important", "font-size": "12.5px"})
+        .apply(aplicar_condicionales_rt_horas, axis=None)
+    )
+
+    st.dataframe(styler_rt_h, use_container_width=True, hide_index=True)
+
+  st.divider()
+
+  # -------------------------------------------------------------------------
+  # 6. TABLA REAL TIME X HORAS X SUPERVISOR
+  # -------------------------------------------------------------------------
+  st.subheader("🧑‍💼 Resumen Real Time por Hora y Supervisor")
+
+  supervisores_tabla = sorted([s for s in list(sups_rt_set) if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]])
+  if sup_sel_rt != "Todos":
+    supervisores_tabla = [sup_sel_rt]
+
+  num_sups = max(1, len(supervisores_tabla))
+  meta_le_sup_dia = rt_meta_dia_le / num_sups
+
+  rows_rt_sup = []
+  for sup in supervisores_tabla:
+    sub_sup_vta = df_vta_dia_rt[df_vta_dia_rt["Supervisor"].astype(str).str.strip() == sup] if not df_vta_dia_rt.empty else pd.DataFrame()
+
+    for h in horas_ordenadas:
+      hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
+      peso_h = pesos_base.get(h, 0.0)
+      meta_le_sup_h = peso_h * meta_le_sup_dia
+
+      sub_sup_h = sub_sup_vta[sub_sup_vta["F_VTA_HOUR"] == h] if not sub_sup_vta.empty else pd.DataFrame()
+
+      tram_s = float(len(sub_sup_h))
+      le_s = float((sub_sup_h["ESTADO"] == "LEAD EFECTIVO").sum()) if not sub_sup_h.empty else 0.0
+      no_cap_s = float((sub_sup_h["ESTADO"] == "LEAD NO CAPTURADO").sum()) if not sub_sup_h.empty else 0.0
+      no_cond_s = float((sub_sup_h["ESTADO"] == "LEAD NO CONDICIONES").sum()) if not sub_sup_h.empty else 0.0
+      otros_s = float((~sub_sup_h["ESTADO"].isin(["LEAD EFECTIVO", "LEAD NO CAPTURADO", "LEAD NO CONDICIONES", "", "NAN"])).sum()) if not sub_sup_h.empty else 0.0
+
+      pct_le_s = (le_s / tram_s) if tram_s > 0 else 0.0
+      pct_cumpl_sup_h = (le_s / meta_le_sup_h) if meta_le_sup_h > 0 else 0.0
+      
+      asist_sup_est = max(1.0, rt_asesores_asisten / num_sups)
+      sph_s = (le_s / asist_sup_est) if asist_sup_est > 0 else 0.0
+
+      rows_rt_sup.append({
+          "Supervisor": sup,
+          "Hora": hora_str,
+          "Meta LE Sup Hora": meta_le_sup_h,
+          "Trámites": tram_s,
+          "LE": le_s,
+          "No Cap": no_cap_s,
+          "No Cond": no_cond_s,
+          "Otros": otros_s,
+          "% LE": pct_le_s,
+          "% Cumpl Hora": pct_cumpl_sup_h,
+          "SPH": sph_s
+      })
+
+  df_rt_sup = pd.DataFrame(rows_rt_sup)
+
+  if not df_rt_sup.empty:
+    tot_sup_rt = df_rt_sup.sum(numeric_only=True).to_dict()
+    tot_sup_rt["Supervisor"] = "TOTAL GENERAL"
+    tot_sup_rt["Hora"] = "TOTAL"
+    tot_sup_rt["Meta LE Sup Hora"] = rt_meta_dia_le
+    tot_sup_rt["% LE"] = (tot_sup_rt["LE"] / tot_sup_rt["Trámites"]) if tot_sup_rt.get("Trámites", 0) > 0 else 0.0
+    tot_sup_rt["% Cumpl Hora"] = (tot_sup_rt["LE"] / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0
+    tot_sup_rt["SPH"] = (tot_sup_rt["LE"] / rt_asesores_asisten) if rt_asesores_asisten > 0 else 0.0
+
+    df_rt_sup_full = pd.concat([df_rt_sup, pd.DataFrame([tot_sup_rt])], ignore_index=True)
+
+    format_rt_sup = {
+        "Meta LE Sup Hora": "{:,.1f}",
+        "Trámites": "{:,.0f}",
+        "LE": "{:,.0f}",
+        "No Cap": "{:,.0f}",
+        "No Cond": "{:,.0f}",
+        "Otros": "{:,.0f}",
+        "% LE": "{:.1%}",
+        "% Cumpl Hora": "{:.1%}",
+        "SPH": "{:.2f}"
+    }
+
+    def aplicar_condicionales_rt_sup(df_input):
+      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
+      for idx, row in df_input.iterrows():
+        if row["Supervisor"] == "TOTAL GENERAL":
+          styles.loc[idx, :] = "font-weight: bold; background-color: #f0f2f6; text-align: center !important;"
+          continue
+        for col in df_input.columns:
+          cell_style = "text-align: center !important;"
+          val = row[col]
+          if isinstance(val, (int, float, np.number)):
+            if col == "LE":
+              cell_style += " background-color: #eff6ff; color: #1d4ed8; font-weight: bold;"
+            elif col == "% Cumpl Hora":
+              if val >= 1.0: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              elif val >= 0.7: cell_style += " background-color: #fef3c7; color: #b45309;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+            elif col == "SPH":
+              if val >= rt_sph_esperado: cell_style += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
+              else: cell_style += " background-color: #fee2e2; color: #b91c1c;"
+          styles.loc[idx, col] = cell_style
+      return styles
+
+    styler_rt_sup = (
+        df_rt_sup_full.style.format(format_rt_sup)
+        .set_properties(**{"text-align": "center !important", "font-size": "12px"})
+        .apply(aplicar_condicionales_rt_sup, axis=None)
+    )
+
+    st.dataframe(styler_rt_sup, use_container_width=True, height=500, hide_index=True)
