@@ -4653,7 +4653,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         </div>"""
 
   # -------------------------------------------------------------------------
-  # 1. CONTROLES MANUALES EN LA BARRA LATERAL IZQUIERDA (FALLBACKS)
+  # 1. CONTROLES MANUALES EN LA BARRA LATERAL IZQUIERDA
   # -------------------------------------------------------------------------
   st.sidebar.header("⏱️ Control Manual Real Time")
 
@@ -6072,3 +6072,95 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     st.dataframe(
         styler_rt_sup, use_container_width=True, height=500, hide_index=True
     )
+
+  st.divider()
+
+  # -------------------------------------------------------------------------
+  # 8.4 TABLA ADICIONAL: CONTROL DE ASISTENCIA MALLA DÍA POR SUPERVISOR
+  # -------------------------------------------------------------------------
+  st.subheader(
+      f"🗓️ Control de Asistencia Malla Día por Supervisor ({fecha_sel_rt.strftime('%Y-%m-%d')})"
+  )
+
+  rows_malla_asis = []
+  for sup in supervisores_tabla:
+    p_sup = prog_por_sup.get(sup, 0)
+    a_sup = asist_por_sup.get(sup, 0)
+    aus_sup = aus_por_sup.get(sup, 0)
+    pct_aus_sup = (
+        ((p_sup - a_sup) / p_sup) if p_sup > 0 else 0.0
+    )  # O aus_sup / p_sup
+
+    rows_malla_asis.append({
+        "Supervisor": sup,
+        "Programados (AS=1)": p_sup,
+        "Asisten (AT=1)": a_sup,
+        "Ausencias (AU=1)": aus_sup,
+        "% Ausentismo": pct_aus_sup,
+    })
+
+  df_malla_asis = pd.DataFrame(rows_malla_asis)
+
+  if not df_malla_asis.empty:
+    tot_p_malla = sum(prog_por_sup.values())
+    tot_a_malla = sum(asist_por_sup.values())
+    tot_aus_malla = sum(aus_por_sup.values())
+    pct_tot_aus_malla = (
+        ((tot_p_malla - tot_a_malla) / tot_p_malla) if tot_p_malla > 0 else 0.0
+    )
+
+    tot_malla_row = {
+        "Supervisor": "TOTAL GENERAL",
+        "Programados (AS=1)": tot_p_malla,
+        "Asisten (AT=1)": tot_a_malla,
+        "Ausencias (AU=1)": tot_aus_malla,
+        "% Ausentismo": pct_tot_aus_malla,
+    }
+
+    df_malla_asis_full = pd.concat(
+        [df_malla_asis, pd.DataFrame([tot_malla_row])], ignore_index=True
+    )
+
+    format_malla_asis = {
+        "Programados (AS=1)": "{:,.0f}",
+        "Asisten (AT=1)": "{:,.0f}",
+        "Ausencias (AU=1)": "{:,.0f}",
+        "% Ausentismo": "{:.1%}",
+    }
+
+    def aplicar_condicionales_malla_asis(df_input):
+      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
+      for idx, row in df_input.iterrows():
+        if row["Supervisor"] == "TOTAL GENERAL":
+          styles.loc[idx, :] = (
+              "font-weight: bold; background-color: #f0f2f6; text-align:"
+              " center !important;"
+          )
+          continue
+        for col in df_input.columns:
+          cell_style = "text-align: center !important;"
+          val = row[col]
+          if isinstance(val, (int, float, np.number)):
+            if col == "% Ausentismo":
+              if val > 0.05:
+                cell_style += (
+                    " background-color: #fee2e2; color: #b91c1c; font-weight:"
+                    " bold;"
+                )
+              else:
+                cell_style += (
+                    " background-color: #dcfce7; color: #15803d; font-weight:"
+                    " bold;"
+                )
+          styles.loc[idx, col] = cell_style
+      return styles
+
+    styler_malla_asis = (
+        df_malla_asis_full.style.format(format_malla_asis)
+        .set_properties(
+            **{"text-align": "center !important", "font-size": "13px"}
+        )
+        .apply(aplicar_condicionales_malla_asis, axis=None)
+    )
+
+    st.dataframe(styler_malla_asis, use_container_width=True, hide_index=True)
