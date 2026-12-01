@@ -4773,7 +4773,21 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       elif coincidencias == 1 and len(tokens_raw) == 1 and max_coincidencias == 0:
         best_match = v_sup
 
-    return best_match if best_match else s_raw_clean
+    return best_match if best_match else str(nombre_raw).strip()
+
+  # -------------------------------------------------------------------------
+  # HELPER BANDERA ACTIVA (1, "1", True, "PROG")
+  # -------------------------------------------------------------------------
+  def es_bandera_activa(val):
+    if pd.isna(val) or val is None:
+      return False
+    s = str(val).strip().upper()
+    if s in ["1", "1.0", "TRUE", "PROG", "PROGRAMADO", "SI", "YES"]:
+      return True
+    try:
+      return float(s) == 1.0
+    except:
+      return False
 
   # -------------------------------------------------------------------------
   # 2. RESOLUCIÓN DIRECTA Y ROBUSTA DE COLUMNAS PARQUET / MALLA DÍA
@@ -5163,7 +5177,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   )
   if not df_dist_clean.empty and col_malla_fecha is not None:
     df_dist_clean["FECHA_MALLA_DT"] = pd.to_datetime(
-        df_dist_clean[col_malla_fecha], errors="coerce", dayfirst=False
+        df_dist_clean[col_malla_fecha], errors="coerce"
     ).dt.date
     fechas_malla_validas = df_dist_clean["FECHA_MALLA_DT"].dropna().unique()
     fechas_unicas.update(
@@ -5214,10 +5228,10 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         .unique()
         if s and s.upper() not in ["NAN", "NONE", "-", "SIN SUPERVISOR"]
     ])
-  if not df_malla_dia_rt.empty and col_malla_sup is not None:
+  if not df_distribucion.empty and col_malla_sup is not None:
     sups_set.update([
         s
-        for s in df_malla_dia_rt[col_malla_sup]
+        for s in df_distribucion[col_malla_sup]
         .dropna()
         .astype(str)
         .str.strip()
@@ -5239,12 +5253,10 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           df_vta_dia_rt["SUP_CLEAN"] == sup_sel_rt.strip().upper()
       ]
     if not df_malla_dia_rt.empty and col_malla_sup is not None:
-      mask_sup_malla = df_malla_dia_rt[col_malla_sup].apply(
-          lambda x: obtener_llave_supervisor(x, [sup_sel_rt])
-          != "SIN SUPERVISOR"
-          or str(x).strip().upper() == sup_sel_rt.strip().upper()
-      )
-      df_malla_dia_rt = df_malla_dia_rt[mask_sup_malla]
+      df_malla_dia_rt = df_malla_dia_rt[
+          df_malla_dia_rt[col_malla_sup].astype(str).str.strip().str.upper()
+          == sup_sel_rt.strip().upper()
+      ]
 
   agts_rt_set = set()
   if not df_vta_dia_rt.empty and "agente" in df_vta_dia_rt.columns:
@@ -5273,31 +5285,18 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.markdown("---")
 
   # -------------------------------------------------------------------------
-  # 5. ASISTENCIA Y AUSENTISMO EVALUANDO PROGRAMADO Y LOGUEADO NATIVOS
+  # 5. ASISTENCIA Y AUSENTISMO REAL DE LA MALLA
   # -------------------------------------------------------------------------
   malla_prog_tot = 0
   malla_asist_tot = 0
   malla_aus_tot = 0
 
   if not df_malla_dia_rt.empty:
-    def es_bandera_activa(val):
-      if pd.isna(val) or val is None:
-        return False
-      s = str(val).strip().upper()
-      if s in ["1", "1.0", "TRUE", "PROG", "PROGRAMADO", "SI", "YES"]:
-        return True
-      try:
-        return float(s) == 1.0
-      except:
-        return False
-
     col_eval_prog = col_malla_prog_num if col_malla_prog_num else col_malla_estado
 
     if col_eval_prog and col_eval_prog in df_malla_dia_rt.columns:
       mask_p = df_malla_dia_rt[col_eval_prog].apply(es_bandera_activa)
       df_malla_prog_base = df_malla_dia_rt[mask_p].copy()
-      if df_malla_prog_base.empty:
-        df_malla_prog_base = df_malla_dia_rt.copy()
     else:
       df_malla_prog_base = df_malla_dia_rt.copy()
 
@@ -5315,11 +5314,15 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           df_malla_prog_base[col_malla_aus].apply(es_bandera_activa).sum()
       )
 
-  calc_prog = malla_prog_tot if malla_prog_tot > 0 else rt_asesores_prog
-  calc_asisten = (
-      malla_asist_tot if malla_prog_tot > 0 else rt_asesores_asisten
-  )
-  calc_ausencias = malla_aus_tot if malla_prog_tot > 0 else rt_ausencias
+  # Si la fecha seleccionada tiene datos en Parquet, se toman estrictamente de la malla
+  if not df_malla_dia_rt.empty:
+    calc_prog = malla_prog_tot
+    calc_asisten = malla_asist_tot
+    calc_ausencias = malla_aus_tot
+  else:
+    calc_prog = rt_asesores_prog
+    calc_asisten = rt_asesores_asisten
+    calc_ausencias = rt_ausencias
 
   pct_ausentismo_rt = (
       ((calc_prog - calc_asisten) / calc_prog * 100.0) if calc_prog > 0 else 0.0
@@ -5729,7 +5732,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8. ANÁLISIS POR SUPERVISOR (MAPEO UNIFICADO DESDE MALLA DÍA)
+  # 8. ANÁLISIS REAL POR SUPERVISOR DESDE PARQUET (SIN FALLBACK SINTÉTICO)
   # -------------------------------------------------------------------------
   supervisores_tabla = sups_vta_list if sups_vta_list else ["GENERAL"]
 
@@ -5737,73 +5740,46 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   asist_por_sup = {s: 0 for s in supervisores_tabla}
   meta_dia_por_sup = {s: 0.0 for s in supervisores_tabla}
 
-  malla_con_datos = False
   if not df_malla_dia_rt.empty and col_malla_sup is not None:
     df_m_work = df_malla_dia_rt.copy()
 
-    unique_malla_sups = df_m_work[col_malla_sup].dropna().astype(str).unique()
-    malla_to_vta_map = {
-        m_s: obtener_llave_supervisor(m_s, supervisores_tabla)
-        for m_s in unique_malla_sups
-    }
-    df_m_work["SUP_VENTAS"] = (
-        df_m_work[col_malla_sup].astype(str).map(malla_to_vta_map)
-    )
-
     col_eval_prog_sup = col_malla_prog_num if col_malla_prog_num else col_malla_estado
-
-    if col_eval_prog_sup and col_eval_prog_sup in df_m_work.columns:
-      mask_p_sup = df_m_work[col_eval_prog_sup].apply(es_bandera_activa)
-      df_m_prog = df_m_work[mask_p_sup]
-      if df_m_prog.empty:
-        df_m_prog = df_m_work
-    else:
-      df_m_prog = df_m_work
-
-    dict_p = df_m_prog.groupby("SUP_VENTAS").size().to_dict()
-
-    if col_malla_log and col_malla_log in df_m_prog.columns:
-      mask_l_sup = df_m_prog[col_malla_log].apply(es_bandera_activa)
-      dict_a = df_m_prog[mask_l_sup].groupby("SUP_VENTAS").size().to_dict()
-    else:
-      dict_a = dict_p
 
     for s in supervisores_tabla:
       s_clean = s.strip().upper()
-      prog_por_sup[s] = sum(
-          v for k, v in dict_p.items() if str(k).strip().upper() == s_clean
-      )
-      asist_por_sup[s] = sum(
-          v for k, v in dict_a.items() if str(k).strip().upper() == s_clean
-      )
+      df_s_malla = df_m_work[
+          df_m_work[col_malla_sup].astype(str).str.strip().str.upper() == s_clean
+      ]
 
-    if sum(prog_por_sup.values()) > 0:
-      malla_con_datos = True
+      if not df_s_malla.empty:
+        if col_eval_prog_sup and col_eval_prog_sup in df_s_malla.columns:
+          p_count = int(
+              df_s_malla[col_eval_prog_sup].apply(es_bandera_activa).sum()
+          )
+        else:
+          p_count = len(df_s_malla)
 
-  if not malla_con_datos and len(supervisores_tabla) > 0:
-    n_sups = len([s for s in supervisores_tabla if s != "SIN SUPERVISOR"]) or 1
-    prog_base_each = calc_prog // n_sups
-    asist_base_each = calc_asisten // n_sups
-    rem_prog = calc_prog % n_sups
-    rem_asist = calc_asisten % n_sups
+        if col_malla_log and col_malla_log in df_s_malla.columns:
+          a_count = int(
+              df_s_malla[col_malla_log].apply(es_bandera_activa).sum()
+          )
+        else:
+          a_count = p_count
 
-    idx_valid = 0
-    for s in supervisores_tabla:
-      if s == "SIN SUPERVISOR":
-        prog_por_sup[s] = 0
-        asist_por_sup[s] = 0
-      else:
-        prog_por_sup[s] = prog_base_each + (1 if idx_valid < rem_prog else 0)
-        asist_por_sup[s] = asist_base_each + (1 if idx_valid < rem_asist else 0)
-        idx_valid += 1
+        prog_por_sup[s] = p_count
+        asist_por_sup[s] = a_count
+
+  # Distribución proporcional de meta de leads según la asistencia real registrada
+  tot_asist_malla = sum(asist_por_sup.values())
+  tot_prog_malla = sum(prog_por_sup.values())
 
   for s in supervisores_tabla:
     p_s = prog_por_sup[s]
     a_s = asist_por_sup[s]
-    if calc_asisten > 0 and a_s > 0:
-      meta_dia_por_sup[s] = (a_s / calc_asisten) * rt_meta_dia_le
-    elif calc_prog > 0 and p_s > 0:
-      meta_dia_por_sup[s] = (p_s / calc_prog) * rt_meta_dia_le
+    if tot_asist_malla > 0 and a_s > 0:
+      meta_dia_por_sup[s] = (a_s / tot_asist_malla) * rt_meta_dia_le
+    elif tot_prog_malla > 0 and p_s > 0:
+      meta_dia_por_sup[s] = (p_s / tot_prog_malla) * rt_meta_dia_le
     else:
       meta_dia_por_sup[s] = 0.0
 
@@ -5885,8 +5861,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
     tot_sup_g = {
         "Supervisor": "TOTAL GENERAL",
-        "Asesores Programados": calc_prog,
-        "Asesores Asisten": calc_asisten,
+        "Asesores Programados": sum(prog_por_sup.values()),
+        "Asesores Asisten": sum(asist_por_sup.values()),
         "Meta Día LE": rt_meta_dia_le,
         "Trámites": tot_tram_real,
         "LE": tot_le_real,
