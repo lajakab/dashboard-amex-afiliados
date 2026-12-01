@@ -4669,7 +4669,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-if "6." in opcion_hoja or "Real Time" in opcion_hoja:
+elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.header("⏱️ Módulo 6: Real Time Productividad")
   st.caption(
       "Monitoreo en tiempo real de avance horario, cumplimiento de leads,"
@@ -5277,7 +5277,6 @@ if "6." in opcion_hoja or "Real Time" in opcion_hoja:
         df_m_work[col_malla_sup].astype(str).map(malla_to_vta_map)
     )
 
-    # Lectura de las columnas exactas solicitadas: AS (programado), AT (logueado), AU (ausente)
     p_vals = (
         pd.to_numeric(df_m_work[col_malla_prog], errors="coerce").fillna(0)
         if col_malla_prog and col_malla_prog in df_m_work.columns
