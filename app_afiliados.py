@@ -6076,49 +6076,92 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8.4 TABLA ADICIONAL: CONTROL DE ASISTENCIA MALLA DÍA POR SUPERVISOR
+  # 8.4 TABLA ADICIONAL: CONTROL DE ASISTENCIA MALLA DÍA POR SUPERVISOR (PIVOT DIRECTO)
   # -------------------------------------------------------------------------
   st.subheader(
-      f"🗓️ Control de Asistencia Malla Día por Supervisor ({fecha_sel_rt.strftime('%Y-%m-%d')})"
+      "🗓️ Control de Asistencia Malla Día por Supervisor"
+      f" ({fecha_sel_rt.strftime('%Y-%m-%d')})"
   )
 
-  rows_malla_asis = []
-  for sup in supervisores_tabla:
-    p_sup = prog_por_sup.get(sup, 0)
-    a_sup = asist_por_sup.get(sup, 0)
-    aus_sup = aus_por_sup.get(sup, 0)
-    pct_aus_sup = (
-        ((p_sup - a_sup) / p_sup) if p_sup > 0 else 0.0
-    )  # O aus_sup / p_sup
+  if (
+      not df_malla_dia_rt.empty
+      and col_malla_sup is not None
+      and col_malla_sup in df_malla_dia_rt.columns
+  ):
+    df_m_direct = df_malla_dia_rt.copy()
 
-    rows_malla_asis.append({
-        "Supervisor": sup,
-        "Programados (AS=1)": p_sup,
-        "Asisten (AT=1)": a_sup,
-        "Ausencias (AU=1)": aus_sup,
-        "% Ausentismo": pct_aus_sup,
-    })
-
-  df_malla_asis = pd.DataFrame(rows_malla_asis)
-
-  if not df_malla_asis.empty:
-    tot_p_malla = sum(prog_por_sup.values())
-    tot_a_malla = sum(asist_por_sup.values())
-    tot_aus_malla = sum(aus_por_sup.values())
-    pct_tot_aus_malla = (
-        ((tot_p_malla - tot_a_malla) / tot_p_malla) if tot_p_malla > 0 else 0.0
+    # Nombre directo sin cruce (tal cual viene registrado en Malla Día)
+    df_m_direct["Supervisor"] = (
+        df_m_direct[col_malla_sup]
+        .fillna("SIN SUPERVISOR")
+        .astype(str)
+        .str.strip()
+    )
+    df_m_direct["Supervisor"] = df_m_direct["Supervisor"].replace(
+        ["", "nan", "None", "NAN", "NONE", "-", "0"], "SIN SUPERVISOR"
     )
 
-    tot_malla_row = {
+    # Conversión a entero de flags AS, AT, AU (sumar cuando es igual a 1)
+    p_val = (
+        pd.to_numeric(df_m_direct[col_malla_prog], errors="coerce").fillna(0)
+        if col_malla_prog and col_malla_prog in df_m_direct.columns
+        else pd.Series(0, index=df_m_direct.index)
+    )
+    l_val = (
+        pd.to_numeric(df_m_direct[col_malla_log], errors="coerce").fillna(0)
+        if col_malla_log and col_malla_log in df_m_direct.columns
+        else pd.Series(0, index=df_m_direct.index)
+    )
+    a_val = (
+        pd.to_numeric(df_m_direct[col_malla_aus], errors="coerce").fillna(0)
+        if col_malla_aus and col_malla_aus in df_m_direct.columns
+        else pd.Series(0, index=df_m_direct.index)
+    )
+
+    df_m_direct["IS_PROG"] = (p_val == 1).astype(int)
+    df_m_direct["IS_LOG"] = (l_val == 1).astype(int)
+    df_m_direct["IS_AUS"] = (a_val == 1).astype(int)
+
+    # Agrupación directa estilo tabla dinámica
+    df_m_grp = df_m_direct.groupby("Supervisor", as_index=False).agg(
+        Programados=("IS_PROG", "sum"),
+        Asisten=("IS_LOG", "sum"),
+        Ausencias=("IS_AUS", "sum"),
+    )
+
+    df_m_grp.rename(
+        columns={
+            "Programados": "Programados (AS=1)",
+            "Asisten": "Asisten (AT=1)",
+            "Ausencias": "Ausencias (AU=1)",
+        },
+        inplace=True,
+    )
+
+    df_m_grp["% Ausentismo"] = np.where(
+        df_m_grp["Programados (AS=1)"] > 0,
+        (df_m_grp["Programados (AS=1)"] - df_m_grp["Asisten (AT=1)"])
+        / df_m_grp["Programados (AS=1)"],
+        0.0,
+    )
+
+    df_m_grp = df_m_grp.sort_values(by="Supervisor").reset_index(drop=True)
+
+    tot_p = int(df_m_grp["Programados (AS=1)"].sum())
+    tot_l = int(df_m_grp["Asisten (AT=1)"].sum())
+    tot_a = int(df_m_grp["Ausencias (AU=1)"].sum())
+    tot_aus_pct = ((tot_p - tot_l) / tot_p) if tot_p > 0 else 0.0
+
+    df_tot_row = pd.DataFrame([{
         "Supervisor": "TOTAL GENERAL",
-        "Programados (AS=1)": tot_p_malla,
-        "Asisten (AT=1)": tot_a_malla,
-        "Ausencias (AU=1)": tot_aus_malla,
-        "% Ausentismo": pct_tot_aus_malla,
-    }
+        "Programados (AS=1)": tot_p,
+        "Asisten (AT=1)": tot_l,
+        "Ausencias (AU=1)": tot_a,
+        "% Ausentismo": tot_aus_pct,
+    }])
 
     df_malla_asis_full = pd.concat(
-        [df_malla_asis, pd.DataFrame([tot_malla_row])], ignore_index=True
+        [df_m_grp, df_tot_row], ignore_index=True
     )
 
     format_malla_asis = {
@@ -6164,3 +6207,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
     st.dataframe(styler_malla_asis, use_container_width=True, hide_index=True)
+  else:
+    st.warning(
+        "No se encontraron registros en Malla Día para la fecha seleccionada."
+    )
