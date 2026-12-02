@@ -6118,211 +6118,39 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     st.dataframe(styler_sup_gen, use_container_width=True, hide_index=True)
 
   st.divider()
-
-  # -------------------------------------------------------------------------
-  # 8.3 TABLA 2: RESUMEN REAL TIME POR HORA Y SUPERVISOR (DESGLOSE HORARIO)
-  # -------------------------------------------------------------------------
-  st.subheader("⏰ Resumen Real Time por Hora y Supervisor")
-
-  col_f_sup_sub1, col_f_sup_sub2 = st.columns([2, 2])
-  with col_f_sup_sub1:
-    sup_filtro_tabla = st.selectbox(
-        "🔍 Filtrar Tabla Horaria por Supervisor:",
-        options=["Todos"] + supervisores_tabla,
-        index=0,
-        key="rt_sup_filtro_tabla_horaria",
-    )
-
-  sups_eval_horaria = (
-      supervisores_tabla
-      if sup_filtro_tabla == "Todos"
-      else [sup_filtro_tabla]
-  )
-
-  rows_rt_sup = []
-  for sup in sups_eval_horaria:
-    sup_clean_key = sup.strip().upper()
-    if sup == "GENERAL":
-      sub_sup_vta = df_vta_dia_rt.copy()
-    else:
-      sub_sup_vta = (
-          df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_clean_key]
-          if not df_vta_dia_rt.empty
-          else pd.DataFrame()
-      )
-
-    meta_sup_d = meta_dia_por_sup[sup]
-    asist_sup_d = asist_por_sup[sup]
-
-    for h in horas_ordenadas:
-      hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
-      peso_h = pesos_base.get(h, 0.0)
-      meta_le_sup_h = peso_h * meta_sup_d
-
-      sub_sup_h = (
-          sub_sup_vta[sub_sup_vta["F_VTA_HOUR"] == h]
-          if not sub_sup_vta.empty
-          else pd.DataFrame()
-      )
-
-      tram_s = float(len(sub_sup_h))
-      if not sub_sup_h.empty:
-        le_s = float((sub_sup_h["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
-        no_cap_s = float((sub_sup_h["ESTADO_CAT"] == "NO CAPTURADO").sum())
-        no_cond_s = float((sub_sup_h["ESTADO_CAT"] == "NO CONDICIONES").sum())
-        otros_s = float((sub_sup_h["ESTADO_CAT"] == "OTROS").sum())
-      else:
-        le_s = no_cap_s = no_cond_s = otros_s = 0.0
-
-      pct_le_s = (le_s / tram_s) if tram_s > 0 else 0.0
-      pct_cumpl_sup_h = (le_s / meta_le_sup_h) if meta_le_sup_h > 0 else 0.0
-      sph_s = (le_s / asist_sup_d) if asist_sup_d > 0 else 0.0
-
-      rows_rt_sup.append({
-          "Supervisor": sup,
-          "Hora": hora_str,
-          "Meta LE Sup Hora": meta_le_sup_h,
-          "Trámites": tram_s,
-          "LE": le_s,
-          "No Cap": no_cap_s,
-          "No Cond": no_cond_s,
-          "Otros": otros_s,
-          "% LE": pct_le_s,
-          "% Cumpl Hora": pct_cumpl_sup_h,
-          "SPH": sph_s,
-      })
-
-  df_rt_sup = pd.DataFrame(rows_rt_sup)
-
-  if not df_rt_sup.empty:
-    tot_sup_rt = df_rt_sup.sum(numeric_only=True).to_dict()
-    tot_sup_rt["Supervisor"] = "TOTAL GENERAL"
-    tot_sup_rt["Hora"] = "TOTAL"
-
-    meta_total_tabla = sum([meta_dia_por_sup[s] for s in sups_eval_horaria])
-    asist_total_tabla = sum([asist_por_sup[s] for s in sups_eval_horaria])
-
-    tot_sup_rt["Meta LE Sup Hora"] = meta_total_tabla
-    tot_sup_rt["% LE"] = (
-        (tot_sup_rt["LE"] / tot_sup_rt["Trámites"])
-        if tot_sup_rt.get("Trámites", 0) > 0
-        else 0.0
-    )
-    tot_sup_rt["% Cumpl Hora"] = (
-        (tot_sup_rt["LE"] / meta_total_tabla) if meta_total_tabla > 0 else 0.0
-    )
-    tot_sup_rt["SPH"] = (
-        (tot_sup_rt["LE"] / asist_total_tabla) if asist_total_tabla > 0 else 0.0
-    )
-
-    df_rt_sup_full = pd.concat(
-        [df_rt_sup, pd.DataFrame([tot_sup_rt])], ignore_index=True
-    )
-
-    format_rt_sup = {
-        "Meta LE Sup Hora": "{:,.1f}",
-        "Trámites": "{:,.0f}",
-        "LE": "{:,.0f}",
-        "No Cap": "{:,.0f}",
-        "No Cond": "{:,.0f}",
-        "Otros": "{:,.0f}",
-        "% LE": "{:.1%}",
-        "% Cumpl Hora": "{:.1%}",
-        "SPH": "{:.2f}",
-    }
-
-    def aplicar_condicionales_rt_sup(df_input):
-      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
-      for idx, row in df_input.iterrows():
-        if row["Supervisor"] == "TOTAL GENERAL":
-          styles.loc[idx, :] = (
-              "font-weight: bold; background-color: #f0f2f6; text-align:"
-              " center !important;"
-          )
-          continue
-        for col in df_input.columns:
-          cell_style = "text-align: center !important;"
-          val = row[col]
-          if isinstance(val, (int, float, np.number)):
-            if col == "LE":
-              cell_style += (
-                  " background-color: #eff6ff; color: #1d4ed8; font-weight:"
-                  " bold;"
-              )
-            elif col == "% Cumpl Hora":
-              if val >= 1.0:
-                cell_style += (
-                    " background-color: #dcfce7; color: #15803d; font-weight:"
-                    " bold;"
-                )
-              elif val >= 0.7:
-                cell_style += " background-color: #fef3c7; color: #b45309;"
-              else:
-                cell_style += " background-color: #fee2e2; color: #b91c1c;"
-            elif col == "SPH":
-              if val >= rt_sph_esperado:
-                cell_style += (
-                    " background-color: #dcfce7; color: #15803d; font-weight:"
-                    " bold;"
-                )
-              else:
-                cell_style += " background-color: #fee2e2; color: #b91c1c;"
-          styles.loc[idx, col] = cell_style
-      return styles
-
-    styler_rt_sup = (
-        df_rt_sup_full.style.format(format_rt_sup)
-        .set_properties(
-            **{"text-align": "center !important", "font-size": "12px"}
-        )
-        .apply(aplicar_condicionales_rt_sup, axis=None)
-    )
-
-    st.dataframe(
-        styler_rt_sup, use_container_width=True, height=500, hide_index=True
-    )
-
-  st.divider()
-import pandas as pd
-import streamlit as st
-
-# 1. Normalizar la columna N (fecha) a tipo date
-df['fecha_clean'] = pd.to_datetime(df['fecha']).dt.date
-
-# 2. Extraer fechas únicas dinámicamente de la Columna N
-fechas_unicas = sorted(df['fecha_clean'].dropna().unique(), reverse=True)
-
-if len(fechas_unicas) > 0:
-    # Crear mapeo entre la etiqueta visible y la fecha real
-    # Ejemplo: '2026-12-02 (Wednesday)' -> datetime.date(2026, 12, 2)
-    opciones_fecha = {
-        f"{f.strftime('%Y-%m-%d')} ({pd.to_datetime(f).strftime('%A')})": f 
-        for f in fechas_unicas
-    }
+# Reemplaza 'df' por la variable donde leíste tu fuente de datos (ej. df_afiliados, df_malla, etc.)
+if 'df' in locals() and df is not None and 'fecha' in df.columns:
     
-    # Desplegable poblado automáticamente con las fechas de la columna N
-    opcion_seleccionada = st.selectbox(
-        "📅 Fecha Exclusiva Malla Día (Columna N):",
-        options=list(opciones_fecha.keys())
-    )
-    
-    # Extraer la fecha limpia para realizar el filtro exacto
-    fecha_filtrar = opciones_fecha[opcion_seleccionada]
-    
-    # 3. Filtrar los datos por la fecha seleccionada
-    df_filtrado = df[df['fecha_clean'] == fecha_filtrar]
-    
-    if not df_filtrado.empty:
-        # 4. Agrupar por Columna BP (Supervisor2) y contar/sumar los 1s en AS, AT y AU
-        resumen_supervisor = df_filtrado.groupby('Supervisor2', as_index=False).agg(
-            Programados=('programado', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum()),
-            Logueados=('logueado', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum()),
-            Ausentes=('ausente', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum())
+    # 1. Normalizar la columna N a fecha evitando errores por valores nulos o texto inconsistente
+    df['fecha_clean'] = pd.to_datetime(df['fecha'], errors='coerce').dt.date
+
+    # 2. Extraer fechas únicas dinámicamente
+    fechas_unicas = sorted(df['fecha_clean'].dropna().unique(), reverse=True)
+
+    if fechas_unicas:
+        opciones_fecha = {
+            f"{f.strftime('%Y-%m-%d')} ({pd.to_datetime(f).strftime('%A')})": f 
+            for f in fechas_unicas
+        }
+        
+        opcion_seleccionada = st.selectbox(
+            "📅 Fecha Exclusiva Malla Día (Columna N):",
+            options=list(opciones_fecha.keys())
         )
         
-        # Presentar la tabla consolidada
-        st.dataframe(resumen_supervisor, use_container_width=True)
+        fecha_filtrar = opciones_fecha[opcion_seleccionada]
+        df_filtrado = df[df['fecha_clean'] == fecha_filtrar]
+        
+        if not df_filtrado.empty:
+            resumen_supervisor = df_filtrado.groupby('Supervisor2', as_index=False).agg(
+                Programados=('programado', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum()),
+                Logueados=('logueado', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum()),
+                Ausentes=('ausente', lambda x: (pd.to_numeric(x, errors='coerce') == 1).sum())
+            )
+            st.dataframe(resumen_supervisor, use_container_width=True)
+        else:
+            st.warning(f"Sin registros cargados para la fecha seleccionada ({fecha_filtrar}).")
     else:
-        st.warning(f"Sin registros cargados en Malla Día para la fecha seleccionada ({fecha_filtrar}).")
+        st.warning("No se encontraron fechas válidas en la columna N.")
 else:
-    st.error("No se encontraron fechas válidas en la columna N.")
+    st.error("El DataFrame no está definido o la columna 'fecha' no fue encontrada en los datos cargados.")
