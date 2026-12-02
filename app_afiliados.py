@@ -6286,175 +6286,258 @@ if not df_rt_sup.empty:
 st.divider()
 
 # -------------------------------------------------------------------------
-# 8.4 TABLA 3: RESUMEN MALLA DÍA POR SUPERVISOR (AJUSTADO Y BLINDADO)
-# -------------------------------------------------------------------------
-st.subheader("📅 Resumen Malla Día por Supervisor")
-
-# 1. Resolver dinámicamente la variable DataFrame para evitar NameError
-df_malla = None
-for var_candidate in ["df", "df_malla", "df_afiliados", "df_vta_dia_rt"]:
-  if var_candidate in locals() and locals()[var_candidate] is not None:
-    df_malla = locals()[var_candidate]
-    break
-
-if df_malla is None and "df" in st.session_state:
-  df_malla = st.session_state["df"]
-
-if df_malla is not None:
-  data_malla = df_malla.copy()
-
-  # 2. Localizar Columna N (Fecha) por nombre o por posición (índice 13)
-  col_fecha = None
-  for col in data_malla.columns:
-    if str(col).strip().lower() in [
-        "fecha",
-        "fecha_dia",
-        "fechadía",
-        "fecha_malla",
-    ]:
-      col_fecha = col
-      break
-  if col_fecha is None and len(data_malla.columns) > 13:
-    col_fecha = data_malla.columns[13]
-
-  # 3. Localizar Columna BP (Supervisor2) por nombre o por posición (índice 67)
-  col_sup_malla = None
-  for col in data_malla.columns:
-    if str(col).strip().lower() in [
-        "supervisor2",
-        "supervisor",
-        "sup_nombre",
-        "sup_clean",
-    ]:
-      col_sup_malla = col
-      break
-  if col_sup_malla is None and len(data_malla.columns) > 67:
-    col_sup_malla = data_malla.columns[67]
-
-  # 4. Mapeo dinámico de métricas (programado, logueado, ausente)
-  col_prog = (
-      "programado"
-      if "programado" in data_malla.columns
-      else (
-          data_malla.columns[44]
-          if len(data_malla.columns) > 44
-          else "programado"
-      )
-  )
-  col_log = (
-      "logueado"
-      if "logueado" in data_malla.columns
-      else (
-          data_malla.columns[45] if len(data_malla.columns) > 45 else "logueado"
-      )
-  )
-  col_aus = (
-      "ausente"
-      if "ausente" in data_malla.columns
-      else (
-          data_malla.columns[46] if len(data_malla.columns) > 46 else "ausente"
-      )
+  # 8.4 TABLA 100% INDEPENDIENTE: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2
+  # -------------------------------------------------------------------------
+  st.subheader("📋 Control Directo Malla Día por Supervisor2")
+  st.caption(
+      "Consulta directa a la hoja 'Malla Día' agrupando por la columna BP"
+      " (Supervisor2) con selector de fecha dinámico desde la columna N"
+      " (Fecha)."
   )
 
-  if col_fecha and col_sup_malla:
-    # Convertir a fecha pura (YYYY-MM-DD) para asegurar coincidencia exacta
-    data_malla["fecha_clean"] = pd.to_datetime(
-        data_malla[col_fecha], errors="coerce"
-    ).dt.date
-    fechas_unicas = sorted(
-        data_malla["fecha_clean"].dropna().unique(), reverse=True
+  # 1. Búsqueda inteligente del DataFrame exclusivo de 'Malla Día'
+  df_malla_target = None
+
+  # Buscar en variables locales la que contenga la estructura de 'Malla Día'
+  for var_name, candidate_df in list(locals().items()):
+    if (
+        isinstance(candidate_df, pd.DataFrame)
+        and not candidate_df.empty
+        and var_name != "df_vta_dia_rt"
+    ):
+      cols_up = [str(c).strip().upper() for c in candidate_df.columns]
+      # Verificar si contiene la columna Supervisor2 o programado/logueado de Malla Día
+      if "SUPERVISOR2" in cols_up or (
+          "PROGRAMADO" in cols_up and "LOGUEADO" in cols_up
+      ):
+        df_malla_target = candidate_df
+        break
+
+  # Fallback a st.session_state si aplica
+  if df_malla_target is None and "df_distribucion" in st.session_state:
+    df_malla_target = st.session_state["df_distribucion"]
+  elif df_malla_target is None and "df" in st.session_state:
+    df_malla_target = st.session_state["df"]
+
+  if df_malla_target is not None and not df_malla_target.empty:
+    df_m_raw = df_malla_target.copy()
+
+    # 2. Identificación estricta de columnas por nombre o por índice exacto de Excel
+    col_n_fecha = next(
+        (c for c in df_m_raw.columns if str(c).strip().lower() == "fecha"), None
     )
+    if col_n_fecha is None and len(df_m_raw.columns) > 13:
+      col_n_fecha = df_m_raw.columns[13]
 
-    if len(fechas_unicas) > 0:
-      # Mapeo: Texto legible en desplegable -> Objeto Date para filtrado exacto
-      opciones_fecha = {
+    col_bp_sup2 = next(
+        (
+            c
+            for c in df_m_raw.columns
+            if str(c).strip().upper() in ["SUPERVISOR2", "SUPERVISOR 2", "BP"]
+        ),
+        None,
+    )
+    if col_bp_sup2 is None and len(df_m_raw.columns) > 67:
+      col_bp_sup2 = df_m_raw.columns[67]
+
+    col_as_prog = next(
+        (
+            c
+            for c in df_m_raw.columns
+            if str(c).strip().lower() in ["programado", "prog", "as"]
+        ),
+        None,
+    )
+    if col_as_prog is None and len(df_m_raw.columns) > 44:
+      col_as_prog = df_m_raw.columns[44]
+
+    col_at_log = next(
+        (
+            c
+            for c in df_m_raw.columns
+            if str(c).strip().lower() in ["logueado", "log", "at"]
+        ),
+        None,
+    )
+    if col_at_log is None and len(df_m_raw.columns) > 45:
+      col_at_log = df_m_raw.columns[45]
+
+    col_au_aus = next(
+        (
+            c
+            for c in df_m_raw.columns
+            if str(c).strip().lower() in ["ausente", "aus", "au"]
+        ),
+        None,
+    )
+    if col_au_aus is None and len(df_m_raw.columns) > 46:
+      col_au_aus = df_m_raw.columns[46]
+
+    # 3. Conversión de fechas con dayfirst=True para formato D/MM/YYYY
+    if col_n_fecha is not None and col_n_fecha in df_m_raw.columns:
+      s_raw_f = df_m_raw[col_n_fecha].replace(
+          [0, "0", 0.0, "0.0", "nan", "None", None, ""], np.nan
+      )
+      s_dt = pd.to_datetime(s_raw_f, errors="coerce", dayfirst=True)
+      s_dt = s_dt.mask(s_dt.dt.year < 2000)
+      df_m_raw["FECHA_MALLA_DT"] = s_dt.dt.date
+
+    # 4. Generación del desplegable con las fechas reales de Columna N
+    fechas_unicas_malla = []
+    if "FECHA_MALLA_DT" in df_m_raw.columns:
+      fechas_unicas_malla = sorted([
+          f
+          for f in df_m_raw["FECHA_MALLA_DT"].dropna().unique()
+          if isinstance(f, date) and f.year >= 2000
+      ])
+
+    if fechas_unicas_malla:
+      opciones_fecha_map = {
           f"{f.strftime('%Y-%m-%d')} ({pd.to_datetime(f).strftime('%A')})": f
-          for f in fechas_unicas
+          for f in fechas_unicas_malla
       }
 
-      opcion_seleccionada = st.selectbox(
-          "📅 Fecha Exclusiva Malla Día:",
-          options=list(opciones_fecha.keys()),
-          key="select_fecha_malla_dia_final",
-      )
+      default_idx = len(fechas_unicas_malla) - 1
 
-      fecha_filtrar = opciones_fecha[opcion_seleccionada]
-      df_filtrado_malla = data_malla[
-          data_malla["fecha_clean"] == fecha_filtrar
+      col_indep_f1, _ = st.columns([2, 2])
+      with col_indep_f1:
+        opcion_sel = st.selectbox(
+            "📅 Fecha Exclusiva Malla Día (Columna N):",
+            options=list(opciones_fecha_map.keys()),
+            index=default_idx,
+            key="rt_malla_indep_fecha_sel_v6",
+        )
+
+      fecha_sel_dt = opciones_fecha_map[opcion_sel]
+
+      # 5. Filtrar por fecha seleccionada
+      df_calc_m = df_m_raw[
+          df_m_raw["FECHA_MALLA_DT"] == fecha_sel_dt
       ].copy()
 
-      if not df_filtrado_malla.empty:
-        # Agrupar y consolidar métricas de la Malla marcadas con 1
-        resumen_sup_malla = df_filtrado_malla.groupby(
-            col_sup_malla, as_index=False
-        ).agg(
-            Programados=(
-                col_prog,
-                lambda x: int((pd.to_numeric(x, errors="coerce") == 1).sum()),
-            ),
-            Logueados=(
-                col_log,
-                lambda x: int((pd.to_numeric(x, errors="coerce") == 1).sum()),
-            ),
-            Ausentes=(
-                col_aus,
-                lambda x: int((pd.to_numeric(x, errors="coerce") == 1).sum()),
-            ),
-        )
-
-        resumen_sup_malla["% Asistencia"] = (
-            (
-                resumen_sup_malla["Logueados"]
-                / resumen_sup_malla["Programados"]
-                * 100
-            )
-            .fillna(0)
-            .round(1)
+      if not df_calc_m.empty and col_bp_sup2 in df_calc_m.columns:
+        df_calc_m["Supervisor2"] = (
+            df_calc_m[col_bp_sup2]
+            .fillna("SIN SUPERVISOR")
             .astype(str)
-            + "%"
+            .str.strip()
+        )
+        df_calc_m["Supervisor2"] = df_calc_m["Supervisor2"].replace(
+            ["", "nan", "None", "NAN", "NONE", "-", "0"], "SIN SUPERVISOR"
         )
 
-        resumen_sup_malla.rename(
-            columns={col_sup_malla: "Supervisor"}, inplace=True
+        def es_uno(val):
+          if pd.isna(val) or val is None:
+            return 0
+          s = str(val).strip().upper()
+          if s in ["1", "1.0", "TRUE", "PROG", "PROGRAMADO", "SI", "YES"]:
+            return 1
+          try:
+            return 1 if float(s) == 1.0 else 0
+          except Exception:
+            return 0
+
+        df_calc_m["IS_PROG"] = (
+            df_calc_m[col_as_prog].apply(es_uno)
+            if col_as_prog and col_as_prog in df_calc_m.columns
+            else 1
+        )
+        df_calc_m["IS_LOG"] = (
+            df_calc_m[col_at_log].apply(es_uno)
+            if col_at_log and col_at_log in df_calc_m.columns
+            else 0
+        )
+        df_calc_m["IS_AUS"] = (
+            df_calc_m[col_au_aus].apply(es_uno)
+            if col_au_aus and col_au_aus in df_calc_m.columns
+            else 0
         )
 
-        # Fila de Totales Consolidados
-        t_prog = resumen_sup_malla["Programados"].sum()
-        t_log = resumen_sup_malla["Logueados"].sum()
-        t_aus = resumen_sup_malla["Ausentes"].sum()
-        t_asist = f"{(t_log / t_prog * 100):.1f}%" if t_prog > 0 else "0.0%"
+        # 6. Agrupación por Supervisor2
+        resumen_sup2 = df_calc_m.groupby("Supervisor2", as_index=False).agg(
+            Programados=("IS_PROG", "sum"),
+            Asistencias=("IS_LOG", "sum"),
+            Ausencias=("IS_AUS", "sum"),
+        )
 
-        fila_total_malla = pd.DataFrame([{
-            "Supervisor": "TOTAL GENERAL",
-            "Programados": t_prog,
-            "Logueados": t_log,
-            "Ausentes": t_aus,
-            "% Asistencia": t_asist,
+        resumen_sup2["% Ausentismo"] = np.where(
+            resumen_sup2["Programados"] > 0,
+            (resumen_sup2["Programados"] - resumen_sup2["Asistencias"])
+            / resumen_sup2["Programados"],
+            0.0,
+        )
+
+        resumen_sup2 = resumen_sup2.sort_values(by="Supervisor2").reset_index(
+            drop=True
+        )
+
+        tot_p = int(resumen_sup2["Programados"].sum())
+        tot_a = int(resumen_sup2["Asistencias"].sum())
+        tot_aus = int(resumen_sup2["Ausencias"].sum())
+        tot_pct = ((tot_p - tot_a) / tot_p) if tot_p > 0 else 0.0
+
+        df_tot = pd.DataFrame([{
+            "Supervisor2": "TOTAL GENERAL",
+            "Programados": tot_p,
+            "Asistencias": tot_a,
+            "Ausencias": tot_aus,
+            "% Ausentismo": tot_pct,
         }])
 
-        tabla_malla_final = pd.concat(
-            [resumen_sup_malla, fila_total_malla], ignore_index=True
+        df_final_sup2 = pd.concat([resumen_sup2, df_tot], ignore_index=True)
+
+        format_dict = {
+            "Programados": "{:,.0f}",
+            "Asistencias": "{:,.0f}",
+            "Ausencias": "{:,.0f}",
+            "% Ausentismo": "{:.1%}",
+        }
+
+        def aplicar_estilos(df_in):
+          styles = pd.DataFrame("", index=df_in.index, columns=df_in.columns)
+          for idx, row in df_in.iterrows():
+            if row["Supervisor2"] == "TOTAL GENERAL":
+              styles.loc[idx, :] = (
+                  "font-weight: bold; background-color: #f0f2f6; text-align:"
+                  " center !important;"
+              )
+              continue
+            for col in df_in.columns:
+              cell_style = "text-align: center !important;"
+              val = row[col]
+              if col == "% Ausentismo" and isinstance(
+                  val, (int, float, np.number)
+              ):
+                if val > 0.05:
+                  cell_style += (
+                      " background-color: #fee2e2; color: #b91c1c; font-weight:"
+                      " bold;"
+                  )
+                else:
+                  cell_style += (
+                      " background-color: #dcfce7; color: #15803d; font-weight:"
+                      " bold;"
+                  )
+              styles.loc[idx, col] = cell_style
+          return styles
+
+        styler_s2 = (
+            df_final_sup2.style.format(format_dict)
+            .set_properties(
+                **{"text-align": "center !important", "font-size": "13px"}
+            )
+            .apply(aplicar_estilos, axis=None)
         )
 
-        st.dataframe(
-            tabla_malla_final, use_container_width=True, hide_index=True
-        )
+        st.dataframe(styler_s2, use_container_width=True, hide_index=True)
       else:
-        st.warning(
+        st.info(
             "Sin registros cargados en Malla Día para la fecha seleccionada"
-            f" ({fecha_filtrar})."
+            f" ({fecha_sel_dt.strftime('%Y-%m-%d')})."
         )
     else:
       st.warning(
-          f"No se encontraron fechas válidas en la columna '{col_fecha}'."
+          f"No se encontraron fechas válidas en la columna '{col_n_fecha}'."
       )
   else:
-    st.error(
-        "No se pudieron identificar las columnas requeridas de Fecha o"
-        " Supervisor."
-    )
-else:
-  st.error(
-      "⚠️ No se encontró la variable del DataFrame en el entorno. Asegúrate de"
-      " que la lectura de datos anteceda a este bloque."
-  )
+    st.error("No se encontró la tabla correspondiente a la hoja 'Malla Día'.")
