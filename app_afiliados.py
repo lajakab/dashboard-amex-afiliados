@@ -5156,12 +5156,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
   # -------------------------------------------------------------------------
-  # 4. CONSTRUCCIÓN DE FECHA INTERNA DE MALLA DÍA (BB Day, BC Mes, BD Year)
+  # 4. CONSTRUCTOR INDEPENDIENTE DE FECHA MALLA DÍA (BB Day, BC Mes, BD Year)
   # -------------------------------------------------------------------------
-  st.markdown(
-      "##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)"
-  )
-
   df_dist_clean = (
       df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
   )
@@ -5172,7 +5168,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
     cols_upper = {str(c).strip().upper(): c for c in df.columns}
 
-    # Búsqueda por nombre de columna
     c_day = next(
         (
             cols_upper[k]
@@ -5198,7 +5193,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         None,
     )
 
-    # Búsqueda secundaria por índice o coincidencia parcial
     if not c_day or not c_mes or not c_year:
       for col in df.columns:
         c_str = str(col).strip().upper()
@@ -5209,7 +5203,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         if not c_year and ("YEAR" in c_str or c_str == "BD"):
           c_year = col
 
-    # Fallback por índice físico de columnas (BB=53, BC=54, BD=55 en base cero)
     if not c_day and len(df.columns) > 53:
       c_day = df.columns[53]
     if not c_mes and len(df.columns) > 54:
@@ -5221,7 +5214,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
       def _build_row_date(r):
         try:
-          # Day (BB)
           d_val = r[c_day]
           if pd.isna(d_val) or d_val is None:
             return None
@@ -5230,7 +5222,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
             return None
           d = int(d_str)
 
-          # Mes (BC)
           m_val = r[c_mes]
           if pd.isna(m_val) or m_val is None:
             return None
@@ -5251,7 +5242,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           else:
             m = MESES_DICT.get(m_str, None)
 
-          # Year (BD)
           y_val = r[c_year]
           if pd.isna(y_val) or y_val is None:
             return None
@@ -5277,7 +5267,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       if series_fechas.notna().any():
         return series_fechas
 
-    # Fallback si viniera columna completa tipo FECHA en la malla
     if col_malla_fecha and col_malla_fecha in df.columns:
       s_dt = pd.to_datetime(
           df[col_malla_fecha], errors="coerce", dayfirst=True
@@ -5287,23 +5276,26 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
     return pd.Series(None, index=df.index)
 
-  fechas_unicas = set()
-  if not df_vta_rt.empty and "F_VTA_DATE" in df_vta_rt.columns:
-    fechas_validas = df_vta_rt["F_VTA_DATE"].dropna().unique()
-    fechas_unicas.update([f for f in fechas_validas if isinstance(f, date)])
-
   if not df_dist_clean.empty:
     df_dist_clean["FECHA_MALLA_DT"] = construir_fecha_malla_bb_bc_bd(
         df_dist_clean
     )
-    fechas_malla_validas = df_dist_clean["FECHA_MALLA_DT"].dropna().unique()
-    fechas_unicas.update(
-        [f for f in fechas_malla_validas if isinstance(f, date)]
-    )
+
+  # -------------------------------------------------------------------------
+  # 4.1 FILTROS DE VISTA GENERAL (VENTAS + VISTA SUPERIOR)
+  # -------------------------------------------------------------------------
+  st.markdown(
+      "##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)"
+  )
+
+  fechas_unicas_vta = set()
+  if not df_vta_rt.empty and "F_VTA_DATE" in df_vta_rt.columns:
+    fechas_validas = df_vta_rt["F_VTA_DATE"].dropna().unique()
+    fechas_unicas_vta.update([f for f in fechas_validas if isinstance(f, date)])
 
   hoy = date.today()
-  fechas_unicas.add(hoy)
-  fechas_rt_disp = sorted(list(fechas_unicas))
+  fechas_unicas_vta.add(hoy)
+  fechas_rt_disp = sorted(list(fechas_unicas_vta))
 
   default_idx_fecha = (
       fechas_rt_disp.index(hoy)
@@ -5333,7 +5325,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       else pd.DataFrame()
   )
 
-  # Supervisores extraídos de Ventas
   sups_vta_list = []
   if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
     sups_vta_list = sorted([
@@ -6284,19 +6275,45 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8.4 TABLA CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2 (COLUMNA BP)
+  # 8.4 TABLA 100% INDEPENDIENTE: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2
   # -------------------------------------------------------------------------
-  st.subheader(
-      "📋 Control Directo Malla Día por Supervisor2"
-      f" ({fecha_sel_rt.strftime('%Y-%m-%d')})"
-  )
+  st.subheader("📋 Control Directo Malla Día por Supervisor2")
   st.caption(
-      "Esta tabla consulta la hoja 'Malla Día' agrupando por la columna BP"
-      " ('Supervisor2') para la fecha seleccionada."
+      "Esta tabla consulta de forma totalmente independiente la hoja 'Malla"
+      " Día', agrupando por la columna BP ('Supervisor2') con su propio selector"
+      " de fecha."
   )
 
-  # Detección de la columna Supervisor2 (BP)
-  col_malla_sup2 = None
+  # Extracción autónoma de fechas disponibles solo desde Malla Día (BB, BC, BD)
+  fechas_malla_indep_set = set()
+  if (
+      not df_dist_clean.empty
+      and "FECHA_MALLA_DT" in df_dist_clean.columns
+  ):
+    fechas_malla_indep_set.update([
+        f
+        for f in df_dist_clean["FECHA_MALLA_DT"].dropna().unique()
+        if isinstance(f, date)
+    ])
+
+  if not fechas_malla_indep_set:
+    fechas_malla_indep_set.add(date.today())
+
+  fechas_malla_indep_list = sorted(list(fechas_malla_indep_set))
+
+  # Selector de fecha independiente en pantalla
+  col_indep_f1, _ = st.columns([2, 2])
+  with col_indep_f1:
+    fecha_sel_malla_indep = st.selectbox(
+        "📅 Fecha Exclusiva Malla Día (Supervisor2):",
+        options=fechas_malla_indep_list,
+        format_func=lambda d: d.strftime("%Y-%m-%d (%A)"),
+        index=len(fechas_malla_indep_list) - 1,
+        key="rt_malla_indep_fecha_sel",
+    )
+
+  # Detección autónoma de la columna BP ('Supervisor2')
+  col_malla_sup2_indep = None
   if not df_dist_clean.empty:
     for pref in [
         "SUPERVISOR2",
@@ -6307,46 +6324,50 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     ]:
       for c in df_dist_clean.columns:
         if str(c).strip().upper() == pref:
-          col_malla_sup2 = c
+          col_malla_sup2_indep = c
           break
-      if col_malla_sup2:
+      if col_malla_sup2_indep:
         break
 
-    if not col_malla_sup2 and len(df_dist_clean.columns) > 67:
-      col_malla_sup2 = df_dist_clean.columns[67]
+    if not col_malla_sup2_indep and len(df_dist_clean.columns) > 67:
+      col_malla_sup2_indep = df_dist_clean.columns[67]
 
-  df_m_calc = (
-      df_dist_clean[df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_rt].copy()
-      if not df_dist_clean.empty and "FECHA_MALLA_DT" in df_dist_clean.columns
+  # Filtrado independiente sobre la fecha seleccionada exclusivamente para Malla Día
+  df_m_calc_indep = (
+      df_dist_clean[
+          df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_malla_indep
+      ].copy()
+      if not df_dist_clean.empty
+      and "FECHA_MALLA_DT" in df_dist_clean.columns
       else pd.DataFrame()
   )
 
   if (
-      not df_m_calc.empty
-      and col_malla_sup2 is not None
-      and col_malla_sup2 in df_m_calc.columns
+      not df_m_calc_indep.empty
+      and col_malla_sup2_indep is not None
+      and col_malla_sup2_indep in df_m_calc_indep.columns
   ):
-    df_m_calc["Supervisor2"] = (
-        df_m_calc[col_malla_sup2]
+    df_m_calc_indep["Supervisor2"] = (
+        df_m_calc_indep[col_malla_sup2_indep]
         .fillna("SIN SUPERVISOR")
         .astype(str)
         .str.strip()
     )
-    df_m_calc["Supervisor2"] = df_m_calc["Supervisor2"].replace(
+    df_m_calc_indep["Supervisor2"] = df_m_calc_indep["Supervisor2"].replace(
         ["", "nan", "None", "NAN", "NONE", "-", "0"], "SIN SUPERVISOR"
     )
 
-    col_malla_prog_num = get_malla_col_robust(
-        df_distribucion,
+    col_malla_prog_indep = get_malla_col_robust(
+        df_dist_clean,
         "P",
         15,
         ["PROGRAMADO", "PROG", "ES_PROG", "dia_cantidad programado"],
     )
-    col_malla_log = get_malla_col_robust(
-        df_distribucion, "AT", 45, ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"]
+    col_malla_log_indep = get_malla_col_robust(
+        df_dist_clean, "AT", 45, ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"]
     )
-    col_malla_aus = get_malla_col_robust(
-        df_distribucion, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"]
+    col_malla_aus_indep = get_malla_col_robust(
+        df_dist_clean, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"]
     )
 
     def es_uno(val):
@@ -6360,25 +6381,25 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       except Exception:
         return False
 
-    df_m_calc["IS_PROG"] = (
-        df_m_calc[col_malla_prog_num].apply(es_uno).astype(int)
-        if col_malla_prog_num and col_malla_prog_num in df_m_calc.columns
+    df_m_calc_indep["IS_PROG"] = (
+        df_m_calc_indep[col_malla_prog_indep].apply(es_uno).astype(int)
+        if col_malla_prog_indep and col_malla_prog_indep in df_m_calc_indep.columns
         else 1
     )
 
-    df_m_calc["IS_LOG"] = (
-        df_m_calc[col_malla_log].apply(es_uno).astype(int)
-        if col_malla_log and col_malla_log in df_m_calc.columns
-        else df_m_calc["IS_PROG"]
+    df_m_calc_indep["IS_LOG"] = (
+        df_m_calc_indep[col_malla_log_indep].apply(es_uno).astype(int)
+        if col_malla_log_indep and col_malla_log_indep in df_m_calc_indep.columns
+        else df_m_calc_indep["IS_PROG"]
     )
 
-    df_m_calc["IS_AUS"] = (
-        df_m_calc[col_malla_aus].apply(es_uno).astype(int)
-        if col_malla_aus and col_malla_aus in df_m_calc.columns
+    df_m_calc_indep["IS_AUS"] = (
+        df_m_calc_indep[col_malla_aus_indep].apply(es_uno).astype(int)
+        if col_malla_aus_indep and col_malla_aus_indep in df_m_calc_indep.columns
         else 0
     )
 
-    df_resumen_sup2 = df_m_calc.groupby("Supervisor2", as_index=False).agg(
+    df_resumen_sup2 = df_m_calc_indep.groupby("Supervisor2", as_index=False).agg(
         Programados=("IS_PROG", "sum"),
         Asistencias=("IS_LOG", "sum"),
         Ausencias=("IS_AUS", "sum"),
@@ -6457,6 +6478,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
   else:
     st.info(
-        f"Sin registros cargados en Malla Día para la fecha"
-        f" {fecha_sel_rt.strftime('%Y-%m-%d')}."
+        f"Sin registros cargados en Malla Día para la fecha seleccionada"
+        f" ({fecha_sel_malla_indep.strftime('%Y-%m-%d')})."
     )
