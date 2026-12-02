@@ -6293,34 +6293,46 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       " selector de fecha."
   )
 
-  # 1. Extracción optimizada priorizando la columna 'fecha' (Columna N, índice 13)
-  def extraer_fechas_malla_independiente(df):
+  # Parser exclusivo para Malla Día que elimina 1970-01-01 y valores inválidos
+  def extraer_fechas_malla_limpio(df):
     if df.empty:
       return pd.Series(None, index=df.index)
 
-    # Prioridad 1: Columna 'fecha' (N)
+    # 1. Buscar primero la columna 'fecha' (Columna N, índice 13)
     col_fecha = next(
         (c for c in df.columns if str(c).strip().lower() == "fecha"), None
     )
+    if col_fecha is None:
+      for c in df.columns:
+        if "fecha" in str(c).strip().lower():
+          col_fecha = c
+          break
+
     if col_fecha is not None:
-      s_dt = pd.to_datetime(df[col_fecha], errors="coerce", dayfirst=False)
+      # Reemplazar ceros y textos vacíos por NaN para evitar parsing a 1970-01-01
+      s_raw = df[col_fecha].replace(
+          [0, "0", 0.0, "0.0", "nan", "None", None, ""], np.nan
+      )
+      s_dt = pd.to_datetime(s_raw, errors="coerce", dayfirst=False)
+      # Filtrar estrictamente fechas a partir del año 2000
+      s_dt = s_dt.mask(s_dt.dt.year < 2000)
       if s_dt.notna().any():
         return s_dt.dt.date
 
-    # Prioridad 2: Fallback a columnas Day, Mes, Year (BB, BC, BD)
+    # 2. Fallback secundario
     return extraer_fechas_malla_absoluto(df)
 
-  # 2. Carga limpia y preparación de datos
+  # Carga de DataFrame
   df_malla_indep_raw = (
       df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
   )
 
   if not df_malla_indep_raw.empty:
-    df_malla_indep_raw["FECHA_MALLA_DT"] = (
-        extraer_fechas_malla_independiente(df_malla_indep_raw)
+    df_malla_indep_raw["FECHA_MALLA_DT"] = extraer_fechas_malla_limpio(
+        df_malla_indep_raw
     )
 
-  # 3. Obtención y ordenamiento de fechas válidas para el selector desplegable
+  # Obtención de fechas reales válidas (excluyendo 1970 y nulos)
   fechas_malla_validas_list = []
   if (
       not df_malla_indep_raw.empty
@@ -6329,16 +6341,15 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     fechas_malla_validas_list = sorted([
         f
         for f in df_malla_indep_raw["FECHA_MALLA_DT"].dropna().unique()
-        if isinstance(f, date)
+        if isinstance(f, date) and f.year >= 2000
     ])
 
   if not fechas_malla_validas_list:
     fechas_malla_validas_list = [date.today()]
 
-  # Posicionar por defecto en la fecha más reciente cargada
   default_idx_malla = len(fechas_malla_validas_list) - 1
 
-  # 4. Selector de fecha desplegable (idéntico al del inicio del módulo)
+  # Desplegable de fechas dinámico
   col_indep_f1, _ = st.columns([2, 2])
   with col_indep_f1:
     fecha_sel_malla_indep = st.selectbox(
@@ -6346,10 +6357,10 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         options=fechas_malla_validas_list,
         format_func=lambda d: d.strftime("%Y-%m-%d (%A)"),
         index=default_idx_malla,
-        key="rt_malla_indep_fecha_sel_v3",
+        key="rt_malla_indep_fecha_sel_v4",
     )
 
-  # 5. Identificación de columna Supervisor2 (BP, índice 67)
+  # Detección de columna Supervisor2 (BP, índice 67)
   col_malla_sup2_indep = None
   if not df_malla_indep_raw.empty:
     for pref in [
@@ -6369,7 +6380,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     if not col_malla_sup2_indep and len(df_malla_indep_raw.columns) > 67:
       col_malla_sup2_indep = df_malla_indep_raw.columns[67]
 
-  # 6. Filtrado y consolidación por la fecha seleccionada
+  # Filtrado de registros
   df_m_calc_indep = (
       df_malla_indep_raw[
           df_malla_indep_raw["FECHA_MALLA_DT"] == fecha_sel_malla_indep
