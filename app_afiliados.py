@@ -6119,19 +6119,23 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
   st.divider()
 
+import re
+from datetime import date
+import numpy as np
+import pandas as pd
+import streamlit as st
+
 # -------------------------------------------------------------------------
-# 8.4 TABLA 100% INDEPENDIENTE: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2
+# 8.4 TABLA CONTROL DIRECTO MALLA DÍA (CON RECONSTRUCCIÓN DE FECHA BB+BC+BD)
 # -------------------------------------------------------------------------
 st.subheader("📋 Control Directo Malla Día por Supervisor2")
 st.caption(
-    "Consulta directa a la hoja 'Malla Día' agrupando por la columna BP"
-    " (Supervisor2) con selector de fecha dinámico desde la columna N"
-    " (Fecha)."
+    "Fecha reconstruida mediante Columna N (Fecha) y respaldo de Columnas BB"
+    " (Día), BC (Mes) y BD (Año)."
 )
 
-# 1. Búsqueda inteligente del DataFrame exclusivo de 'Malla Día'
+# 1. Búsqueda inteligente del DataFrame de 'Malla Día'
 df_malla_target = None
-
 for var_name, candidate_df in list(locals().items()):
   if (
       isinstance(candidate_df, pd.DataFrame)
@@ -6153,17 +6157,67 @@ elif df_malla_target is None and "df" in st.session_state:
 if df_malla_target is not None and not df_malla_target.empty:
   df_m_raw = df_malla_target.copy()
 
+  # Diccionario de meses en español para conversión rápida
+  MESES_MAP = {
+      "enero": 1,
+      "febrero": 2,
+      "marzo": 3,
+      "abril": 4,
+      "mayo": 5,
+      "junio": 6,
+      "julio": 7,
+      "agosto": 8,
+      "septiembre": 9,
+      "octubre": 10,
+      "noviembre": 11,
+      "diciembre": 12,
+  }
+
+  # 2. Identificación de columnas
   col_n_fecha = next(
       (c for c in df_m_raw.columns if str(c).strip().lower() == "fecha"), None
   )
   if col_n_fecha is None and len(df_m_raw.columns) > 13:
     col_n_fecha = df_m_raw.columns[13]
 
+  col_bb_day = next(
+      (
+          c
+          for c in df_m_raw.columns
+          if str(c).strip().upper() in ["DAY", "DAY ", "DIA", "DÍA"]
+      ),
+      None,
+  )
+  if col_bb_day is None and len(df_m_raw.columns) > 53:
+    col_bb_day = df_m_raw.columns[53]
+
+  col_bc_mes = next(
+      (
+          c
+          for c in df_m_raw.columns
+          if str(c).strip().upper() in ["MES", "MES ", "MONTH"]
+      ),
+      None,
+  )
+  if col_bc_mes is None and len(df_m_raw.columns) > 54:
+    col_bc_mes = df_m_raw.columns[54]
+
+  col_bd_year = next(
+      (
+          c
+          for c in df_m_raw.columns
+          if str(c).strip().upper() in ["YEAR", "YEAR ", "AÑO", "ANIO"]
+      ),
+      None,
+  )
+  if col_bd_year is None and len(df_m_raw.columns) > 55:
+    col_bd_year = df_m_raw.columns[55]
+
   col_bp_sup2 = next(
       (
           c
           for c in df_m_raw.columns
-          if str(c).strip().upper() in ["SUPERVISOR2", "SUPERVISOR 2", "BP"]
+          if str(c).strip().upper() in ["SUPERVISOR2", "SUPERVISOR 2"]
       ),
       None,
   )
@@ -6174,7 +6228,7 @@ if df_malla_target is not None and not df_malla_target.empty:
       (
           c
           for c in df_m_raw.columns
-          if str(c).strip().lower() in ["programado", "prog", "as"]
+          if str(c).strip().lower() in ["programado", "prog"]
       ),
       None,
   )
@@ -6185,7 +6239,7 @@ if df_malla_target is not None and not df_malla_target.empty:
       (
           c
           for c in df_m_raw.columns
-          if str(c).strip().lower() in ["logueado", "log", "at"]
+          if str(c).strip().lower() in ["logueado", "log"]
       ),
       None,
   )
@@ -6196,28 +6250,59 @@ if df_malla_target is not None and not df_malla_target.empty:
       (
           c
           for c in df_m_raw.columns
-          if str(c).strip().lower() in ["ausente", "aus", "au"]
+          if str(c).strip().lower() in ["ausente", "aus"]
       ),
       None,
   )
   if col_au_aus is None and len(df_m_raw.columns) > 46:
     col_au_aus = df_m_raw.columns[46]
 
-  if col_n_fecha is not None and col_n_fecha in df_m_raw.columns:
-    s_raw_f = df_m_raw[col_n_fecha].replace(
-        [0, "0", 0.0, "0.0", "nan", "None", None, ""], np.nan
-    )
-    s_dt = pd.to_datetime(s_raw_f, errors="coerce", dayfirst=True)
-    s_dt = s_dt.mask(s_dt.dt.year < 2000)
-    df_m_raw["FECHA_MALLA_DT"] = s_dt.dt.date
+  # 3. Función de extracción y construcción de fecha
+  fechas_finales = []
+  for idx, row in df_m_raw.iterrows():
+    fecha_obj = None
 
-  fechas_unicas_malla = []
-  if "FECHA_MALLA_DT" in df_m_raw.columns:
-    fechas_unicas_malla = sorted([
-        f
-        for f in df_m_raw["FECHA_MALLA_DT"].dropna().unique()
-        if isinstance(f, date) and f.year >= 2000
-    ])
+    # Intento 1: Parsear Columna N
+    if col_n_fecha and pd.notna(row[col_n_fecha]):
+      val_n = str(row[col_n_fecha]).strip()
+      if val_n not in ["0", "0.0", "nan", "None", ""]:
+        parsed_n = pd.to_datetime(val_n, errors="coerce", dayfirst=True)
+        if pd.notna(parsed_n) and parsed_n.year >= 2000:
+          fecha_obj = parsed_n.date()
+
+    # Intento 2: Reconstrucción desde BB (Día), BC (Mes) y BD (Año) si Columna N falló
+    if fecha_obj is None:
+      try:
+        d_raw = str(row[col_bb_day]) if col_bb_day and pd.notna(row[col_bb_day]) else ""
+        m_raw = str(row[col_bc_mes]) if col_bc_mes and pd.notna(row[col_bc_mes]) else ""
+        y_raw = str(row[col_bd_year]) if col_bd_year and pd.notna(row[col_bd_year]) else ""
+
+        d_digits = re.findall(r"\d+", d_raw)
+        day_val = int(d_digits[-1]) if d_digits else None
+
+        m_clean = m_raw.strip().lower()
+        month_val = MESES_MAP.get(m_clean)
+        if not month_val and m_clean.isdigit():
+          month_val = int(m_clean)
+
+        y_digits = re.findall(r"\d+", y_raw)
+        year_val = int(y_digits[0]) if y_digits else None
+
+        if day_val and month_val and year_val:
+          fecha_obj = date(year_val, month_val, day_val)
+      except Exception:
+        fecha_obj = None
+
+    fechas_finales.append(fecha_obj)
+
+  df_m_raw["FECHA_RECONSTRUIDA"] = fechas_finales
+
+  # 4. Generación del desplegable con todas las fechas únicas
+  fechas_unicas_malla = sorted([
+      f
+      for f in df_m_raw["FECHA_RECONSTRUIDA"].dropna().unique()
+      if isinstance(f, date) and f.year >= 2000
+  ])
 
   if fechas_unicas_malla:
     opciones_fecha_map = {
@@ -6225,20 +6310,21 @@ if df_malla_target is not None and not df_malla_target.empty:
         for f in fechas_unicas_malla
     }
 
-    default_idx = len(fechas_unicas_malla) - 1
-
-    col_indep_f1, _ = st.columns([2, 2])
-    with col_indep_f1:
+    col_f1, _ = st.columns([2, 2])
+    with col_f1:
       opcion_sel = st.selectbox(
-          "📅 Fecha Exclusiva Malla Día (Columna N):",
+          "📅 Fecha Exclusiva Malla Día:",
           options=list(opciones_fecha_map.keys()),
-          index=default_idx,
-          key="rt_malla_indep_fecha_sel_v7",
+          index=len(fechas_unicas_malla) - 1,
+          key="rt_malla_fecha_bb_bc_bd_v1",
       )
 
     fecha_sel_dt = opciones_fecha_map[opcion_sel]
 
-    df_calc_m = df_m_raw[df_m_raw["FECHA_MALLA_DT"] == fecha_sel_dt].copy()
+    # 5. Filtrar por la fecha seleccionada
+    df_calc_m = df_m_raw[
+        df_m_raw["FECHA_RECONSTRUIDA"] == fecha_sel_dt
+    ].copy()
 
     if not df_calc_m.empty and col_bp_sup2 in df_calc_m.columns:
       df_calc_m["Supervisor2"] = (
@@ -6275,6 +6361,7 @@ if df_malla_target is not None and not df_malla_target.empty:
           else 0
       )
 
+      # 6. Agrupación por Supervisor2
       resumen_sup2 = df_calc_m.groupby("Supervisor2", as_index=False).agg(
           Programados=("IS_PROG", "sum"),
           Asistencias=("IS_LOG", "sum"),
@@ -6357,8 +6444,6 @@ if df_malla_target is not None and not df_malla_target.empty:
           f" ({fecha_sel_dt.strftime('%Y-%m-%d')})."
       )
   else:
-    st.warning(
-        f"No se encontraron fechas válidas en la columna '{col_n_fecha}'."
-    )
+    st.warning("No se pudieron generar fechas válidas.")
 else:
   st.error("No se encontró la tabla correspondiente a la hoja 'Malla Día'.")
