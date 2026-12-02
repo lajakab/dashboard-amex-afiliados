@@ -4643,7 +4643,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   )
 
   # -------------------------------------------------------------------------
-  # FUNCIONES AUXILIARES Y HELPERS
+  # FUNCIONES AUXILIARES DE PARSEO Y FORMATO
   # -------------------------------------------------------------------------
   def render_pila_bar(pct):
     p = max(0.0, min(float(pct), 1.0)) * 100.0
@@ -4663,6 +4663,20 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     except:
       return False
 
+  def parse_fecha_robusta(val):
+    if pd.isna(val) or val is None:
+      return None
+    if isinstance(val, date):
+      return val
+    try:
+      dt = pd.to_datetime(val, errors="coerce", dayfirst=True)
+      return dt.date() if pd.notna(dt) else None
+    except:
+      return None
+
+  # -------------------------------------------------------------------------
+  # RESOLUCIÓN DIRECTA DE COLUMNAS DE MALLA DÍA (INCLUYENDO COLUMNA BP)
+  # -------------------------------------------------------------------------
   def get_malla_col_exact(df, preferred_names, keywords_fallback):
     if df.empty:
       return None
@@ -4676,8 +4690,62 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         return c
     return None
 
+  col_malla_fecha = get_malla_col_exact(
+      df_distribucion,
+      ["fecha", "login_date", "Day "],
+      ["FECHA", "F_VTA", "FEC", "DATE"],
+  )
+
+  # Búsqueda prioritaria de Columna BP / Supervisor2
+  col_malla_sup2 = None
+  if not df_distribucion.empty:
+    for pref in [
+        "SUPERVISOR2",
+        "SUPERVISOR 2",
+        "BP",
+        "SUPERVISOR_2",
+        "SUPERVISOR",
+    ]:
+      for c in df_distribucion.columns:
+        if str(c).strip().upper() == pref:
+          col_malla_sup2 = c
+          break
+      if col_malla_sup2:
+        break
+
+  col_malla_prog_num = get_malla_col_exact(
+      df_distribucion,
+      ["programado", "dia_cantidad programado"],
+      ["PROGRAMADO", "PROG", "ES_PROG"],
+  )
+  col_malla_estado = get_malla_col_exact(
+      df_distribucion, ["estado", "Estado Asesor"], ["ESTADO", "ESTATUS"]
+  )
+  col_malla_agt = get_malla_col_exact(
+      df_distribucion,
+      ["nombre_agente", "agente", "id_user"],
+      ["AGENTE", "ASESOR", "NOMBRE"],
+  )
+  col_malla_log = get_malla_col_exact(
+      df_distribucion, ["logueado"], ["LOGUEADO", "LOG", "ASISTE"]
+  )
+  col_malla_aus = get_malla_col_exact(
+      df_distribucion, ["ausente"], ["AUSENTE", "AUS", "INCAPACIDAD"]
+  )
+
+  # Normalización estricta de fechas de Malla Día
+  df_malla_clean = (
+      df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
+  )
+  if not df_malla_clean.empty and col_malla_fecha is not None:
+    df_malla_clean["FECHA_MALLA_DT"] = df_malla_clean[col_malla_fecha].apply(
+        parse_fecha_robusta
+    )
+  elif not df_malla_clean.empty:
+    df_malla_clean["FECHA_MALLA_DT"] = None
+
   # -------------------------------------------------------------------------
-  # 1. BARRA LATERAL: CONTROLES MANUALES
+  # 1. CONTROLES MANUALES EN BARRA LATERAL
   # -------------------------------------------------------------------------
   st.sidebar.header("⏱️ Control Manual Real Time")
 
@@ -4693,18 +4761,14 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       key="rt_meta_le_asesor",
   )
   rt_asesores_prog = st.sidebar.number_input(
-      "Asesores programados (Default)",
+      "Asesores programados",
       min_value=0,
       value=50,
       step=1,
       key="rt_asesores_prog",
   )
   rt_asesores_asisten = st.sidebar.number_input(
-      "Asisten (Default)",
-      min_value=0,
-      value=48,
-      step=1,
-      key="rt_asesores_asisten",
+      "Asisten", min_value=0, value=48, step=1, key="rt_asesores_asisten"
   )
   rt_ausencias = st.sidebar.number_input(
       "Ausencias", min_value=0, value=2, step=1, key="rt_ausencias"
@@ -4744,51 +4808,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   )
 
   # -------------------------------------------------------------------------
-  # 2. PROCESAMIENTO Y NORMALIZACIÓN DE MALLA DÍA (PARQUET)
-  # -------------------------------------------------------------------------
-  col_malla_fecha = get_malla_col_exact(
-      df_distribucion,
-      ["fecha", "login_date", "Day "],
-      ["FECHA", "F_VTA", "FEC", "DATE"],
-  )
-  col_malla_prog_num = get_malla_col_exact(
-      df_distribucion,
-      ["programado", "dia_cantidad programado"],
-      ["PROGRAMADO", "PROG", "ES_PROG"],
-  )
-  col_malla_estado = get_malla_col_exact(
-      df_distribucion, ["estado", "Estado Asesor"], ["ESTADO", "ESTATUS"]
-  )
-  col_malla_sup2 = get_malla_col_exact(
-      df_distribucion,
-      ["Supervisor2", "supervisor"],
-      ["SUPERVISOR2", "SUPERVISOR", "SUP"],
-  )
-  col_malla_agt = get_malla_col_exact(
-      df_distribucion,
-      ["nombre_agente", "agente", "id_user"],
-      ["AGENTE", "ASESOR", "NOMBRE"],
-  )
-  col_malla_log = get_malla_col_exact(
-      df_distribucion, ["logueado"], ["LOGUEADO", "LOG", "ASISTE"]
-  )
-  col_malla_aus = get_malla_col_exact(
-      df_distribucion, ["ausente"], ["AUSENTE", "AUS", "INCAPACIDAD"]
-  )
-
-  df_malla_clean = (
-      df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
-  )
-
-  if not df_malla_clean.empty and col_malla_fecha is not None:
-    df_malla_clean["FECHA_MALLA_DT"] = pd.to_datetime(
-        df_malla_clean[col_malla_fecha], errors="coerce"
-    ).dt.date
-  elif not df_malla_clean.empty:
-    df_malla_clean["FECHA_MALLA_DT"] = None
-
-  # -------------------------------------------------------------------------
-  # 3. PREPARACIÓN DE VENTAS (df_ventas)
+  # 2. PREPARACIÓN Y CLASIFICACIÓN SUPER ROBUSTA DE VENTAS
   # -------------------------------------------------------------------------
   df_vta_rt = df_ventas.copy() if not df_ventas.empty else pd.DataFrame()
 
@@ -4829,27 +4849,74 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
             c
             for c in df_vta_rt.columns
             if str(c).strip().upper()
-            in ["ESTADO", "ESTADO_VENTA", "ESTATUS", "RESULTADO"]
+            in [
+                "ESTADO",
+                "ESTADO_VENTA",
+                "ESTATUS",
+                "RESULTADO",
+                "TIPIFICACION",
+                "DESCRIPCION_ESTADO",
+            ]
         ),
         None,
     )
 
-    def clasificar_estado(val):
-      if pd.isna(val):
+    def clasificar_estado_super_robusto(val):
+      if pd.isna(val) or val is None:
         return "OTROS"
       s = str(val).strip().upper()
+      s = (
+          s.replace("Á", "A")
+          .replace("É", "E")
+          .replace("Í", "I")
+          .replace("Ó", "O")
+          .replace("Ú", "U")
+      )
+
+      if not s or s in ["NAN", "NONE", "NULL", "", "-", "0"]:
+        return "OTROS"
+
+      # Términos equivalentes a Venta o Lead Efectivo
       if any(
-          k in s for k in ["EFECTIV", "APROBAD", "EXITO", "ACEPTAD", "VENTA"]
+          k in s
+          for k in [
+              "EFECTIV",
+              "APROB",
+              "EXITO",
+              "ACEPT",
+              "VENTA",
+              "CUMPLE",
+              "COMPLET",
+              "OK",
+              "FINALIZ",
+              "GANAD",
+              "CONFIRM",
+              "LEAD",
+          ]
       ):
         return "LEAD EFECTIVO"
-      elif any(k in s for k in ["NO CAPT", "NOCAP", "RECHAZ", "CANCEL"]):
+      elif any(
+          k in s
+          for k in [
+              "NO CAPT",
+              "NOCAP",
+              "RECHAZ",
+              "CANCEL",
+              "DESIST",
+              "ANUL",
+              "DEVUELT",
+          ]
+      ):
         return "NO CAPTURADO"
-      elif any(k in s for k in ["NO COND", "NOCOND", "NO CUMPLE"]):
+      elif any(
+          k in s
+          for k in ["NO COND", "NOCOND", "NO CUMPLE", "SIN COND", "INHABIL"]
+      ):
         return "NO CONDICIONES"
       return "OTROS"
 
     df_vta_rt["ESTADO_CAT"] = (
-        df_vta_rt[col_estado].apply(clasificar_estado)
+        df_vta_rt[col_estado].apply(clasificar_estado_super_robusto)
         if col_estado
         else "OTROS"
     )
@@ -4864,10 +4931,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         None,
     )
     if col_fvta:
-      df_vta_rt["F_VTA_DT"] = pd.to_datetime(
-          df_vta_rt[col_fvta], errors="coerce", dayfirst=True
-      )
-      df_vta_rt["F_VTA_DATE"] = df_vta_rt["F_VTA_DT"].dt.date
+      df_vta_rt["F_VTA_DATE"] = df_vta_rt[col_fvta].apply(parse_fecha_robusta)
     else:
       df_vta_rt["F_VTA_DATE"] = None
 
@@ -4894,14 +4958,16 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         df_vta_rt[col_hora].apply(parse_h)
         if col_hora
         else (
-            df_vta_rt["F_VTA_DT"].dt.hour.fillna(-1).astype(int)
-            if "F_VTA_DT" in df_vta_rt.columns
+            pd.to_datetime(df_vta_rt[col_fvta], errors="coerce").dt.hour.fillna(
+                -1
+            ).astype(int)
+            if col_fvta
             else pd.Series(-1, index=df_vta_rt.index)
         )
     )
 
   # -------------------------------------------------------------------------
-  # 4. FILTROS PRINCIPALES EN PANTALLA
+  # 3. SELECTOR DE FECHAS Y FILTROS EN PANTALLA
   # -------------------------------------------------------------------------
   st.markdown(
       "##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)"
@@ -5022,7 +5088,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.markdown("---")
 
   # -------------------------------------------------------------------------
-  # 5. ASISTENCIA Y AUSENTISMO (CABECERA KPI)
+  # 4. ASISTENCIA Y AUSENTISMO (MALLA DÍA DÍA REAL)
   # -------------------------------------------------------------------------
   malla_prog_tot = 0
   malla_asist_tot = 0
@@ -5123,7 +5189,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 6. TARJETAS DE INDICADORES REAL TIME
+  # 5. METRICAS DE CUMPLIMIENTO REAL TIME
   # -------------------------------------------------------------------------
   st.subheader("📊 Métricas de Cumplimiento Real Time")
 
@@ -5329,7 +5395,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 7. CUADRO REAL TIME X HORAS (CAMPAÑA GENERAL)
+  # 6. CUADRO REAL TIME X HORAS (CAMPAÑA GENERAL)
   # -------------------------------------------------------------------------
   st.subheader("📋 Cuadro Real Time x Horas")
 
@@ -5464,7 +5530,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8. ANÁLISIS POR SUPERVISOR (VENTAS + MALLA DÍA)
+  # 7. ANÁLISIS POR SUPERVISOR
   # -------------------------------------------------------------------------
   supervisores_tabla = sups_vta_list if sups_vta_list else ["GENERAL"]
 
@@ -5514,7 +5580,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       meta_dia_por_sup[s] = 0.0
 
   # -------------------------------------------------------------------------
-  # 8.2 RESUMEN GENERAL DEL DÍA POR SUPERVISOR
+  # 7.2 RESUMEN GENERAL DEL DÍA POR SUPERVISOR
   # -------------------------------------------------------------------------
   st.subheader("🧑‍💼 Resumen General del Día por Supervisor")
 
@@ -5676,172 +5742,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8.3 RESUMEN REAL TIME POR HORA Y SUPERVISOR
-  # -------------------------------------------------------------------------
-  st.subheader("⏰ Resumen Real Time por Hora y Supervisor")
-
-  col_f_sup_sub1, col_f_sup_sub2 = st.columns([2, 2])
-  with col_f_sup_sub1:
-    sup_filtro_tabla = st.selectbox(
-        "🔍 Filtrar Tabla Horaria por Supervisor:",
-        options=["Todos"] + supervisores_tabla,
-        index=0,
-        key="rt_sup_filtro_tabla_horaria",
-    )
-
-  sups_eval_horaria = (
-      supervisores_tabla
-      if sup_filtro_tabla == "Todos"
-      else [sup_filtro_tabla]
-  )
-
-  rows_rt_sup = []
-  for sup in sups_eval_horaria:
-    sup_clean_key = sup.strip().upper()
-    if sup == "GENERAL":
-      sub_sup_vta = df_vta_dia_rt.copy()
-    else:
-      sub_sup_vta = (
-          df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_clean_key]
-          if not df_vta_dia_rt.empty
-          else pd.DataFrame()
-      )
-
-    meta_sup_d = meta_dia_por_sup[sup]
-    asist_sup_d = asist_por_sup[sup]
-
-    for h in horas_ordenadas:
-      hora_str = f"{h if h <= 12 else h-12}:00 {'a.m.' if h < 12 else 'p.m.'}"
-      peso_h = pesos_base.get(h, 0.0)
-      meta_le_sup_h = peso_h * meta_sup_d
-
-      sub_sup_h = (
-          sub_sup_vta[sub_sup_vta["F_VTA_HOUR"] == h]
-          if not sub_sup_vta.empty
-          else pd.DataFrame()
-      )
-
-      tram_s = float(len(sub_sup_h))
-      if not sub_sup_h.empty:
-        le_s = float((sub_sup_h["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
-        no_cap_s = float((sub_sup_h["ESTADO_CAT"] == "NO CAPTURADO").sum())
-        no_cond_s = float((sub_sup_h["ESTADO_CAT"] == "NO CONDICIONES").sum())
-        otros_s = float((sub_sup_h["ESTADO_CAT"] == "OTROS").sum())
-      else:
-        le_s = no_cap_s = no_cond_s = otros_s = 0.0
-
-      pct_le_s = (le_s / tram_s) if tram_s > 0 else 0.0
-      pct_cumpl_sup_h = (le_s / meta_le_sup_h) if meta_le_sup_h > 0 else 0.0
-      sph_s = (le_s / asist_sup_d) if asist_sup_d > 0 else 0.0
-
-      rows_rt_sup.append({
-          "Supervisor": sup,
-          "Hora": hora_str,
-          "Meta LE Sup Hora": meta_le_sup_h,
-          "Trámites": tram_s,
-          "LE": le_s,
-          "No Cap": no_cap_s,
-          "No Cond": no_cond_s,
-          "Otros": otros_s,
-          "% LE": pct_le_s,
-          "% Cumpl Hora": pct_cumpl_sup_h,
-          "SPH": sph_s,
-      })
-
-  df_rt_sup = pd.DataFrame(rows_rt_sup)
-
-  if not df_rt_sup.empty:
-    tot_sup_rt = df_rt_sup.sum(numeric_only=True).to_dict()
-    tot_sup_rt["Supervisor"] = "TOTAL GENERAL"
-    tot_sup_rt["Hora"] = "TOTAL"
-
-    meta_total_tabla = sum([meta_dia_por_sup[s] for s in sups_eval_horaria])
-    asist_total_tabla = sum([asist_por_sup[s] for s in sups_eval_horaria])
-
-    tot_sup_rt["Meta LE Sup Hora"] = meta_total_tabla
-    tot_sup_rt["% LE"] = (
-        (tot_sup_rt["LE"] / tot_sup_rt["Trámites"])
-        if tot_sup_rt.get("Trámites", 0) > 0
-        else 0.0
-    )
-    tot_sup_rt["% Cumpl Hora"] = (
-        (tot_sup_rt["LE"] / meta_total_tabla) if meta_total_tabla > 0 else 0.0
-    )
-    tot_sup_rt["SPH"] = (
-        (tot_sup_rt["LE"] / asist_total_tabla) if asist_total_tabla > 0 else 0.0
-    )
-
-    df_rt_sup_full = pd.concat(
-        [df_rt_sup, pd.DataFrame([tot_sup_rt])], ignore_index=True
-    )
-
-    format_rt_sup = {
-        "Meta LE Sup Hora": "{:,.1f}",
-        "Trámites": "{:,.0f}",
-        "LE": "{:,.0f}",
-        "No Cap": "{:,.0f}",
-        "No Cond": "{:,.0f}",
-        "Otros": "{:,.0f}",
-        "% LE": "{:.1%}",
-        "% Cumpl Hora": "{:.1%}",
-        "SPH": "{:.2f}",
-    }
-
-    def aplicar_condicionales_rt_sup(df_input):
-      styles = pd.DataFrame("", index=df_input.index, columns=df_input.columns)
-      for idx, row in df_input.iterrows():
-        if row["Supervisor"] == "TOTAL GENERAL":
-          styles.loc[idx, :] = (
-              "font-weight: bold; background-color: #f0f2f6; text-align:"
-              " center !important;"
-          )
-          continue
-        for col in df_input.columns:
-          cell_style = "text-align: center !important;"
-          val = row[col]
-          if isinstance(val, (int, float, np.number)):
-            if col == "LE":
-              cell_style += (
-                  " background-color: #eff6ff; color: #1d4ed8; font-weight:"
-                  " bold;"
-              )
-            elif col == "% Cumpl Hora":
-              if val >= 1.0:
-                cell_style += (
-                    " background-color: #dcfce7; color: #15803d; font-weight:"
-                    " bold;"
-                )
-              elif val >= 0.7:
-                cell_style += " background-color: #fef3c7; color: #b45309;"
-              else:
-                cell_style += " background-color: #fee2e2; color: #b91c1c;"
-            elif col == "SPH":
-              if val >= rt_sph_esperado:
-                cell_style += (
-                    " background-color: #dcfce7; color: #15803d; font-weight:"
-                    " bold;"
-                )
-              else:
-                cell_style += " background-color: #fee2e2; color: #b91c1c;"
-          styles.loc[idx, col] = cell_style
-      return styles
-
-    styler_rt_sup = (
-        df_rt_sup_full.style.format(format_rt_sup)
-        .set_properties(
-            **{"text-align": "center !important", "font-size": "12px"}
-        )
-        .apply(aplicar_condicionales_rt_sup, axis=None)
-    )
-
-    st.dataframe(
-        styler_rt_sup, use_container_width=True, height=500, hide_index=True
-    )
-
-  st.divider()
-
-  # -------------------------------------------------------------------------
-  # 🎯 TABLA SOLICITADA: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2 (BP)
+  # 8. TABLA SOLICITADA: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2 (BP)
   # -------------------------------------------------------------------------
   st.subheader(
       "📋 Control Directo Malla Día por Supervisor2"
@@ -5852,13 +5753,19 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       " por la columna BP ('Supervisor2') para la fecha seleccionada."
   )
 
-  if (
-      not df_malla_dia_rt.empty
-      and col_malla_sup2 is not None
-      and col_malla_sup2 in df_malla_dia_rt.columns
-  ):
+  # Si df_malla_dia_rt viniera vacía por fecha, fallbacks directos sobre df_malla_clean
+  if df_malla_dia_rt.empty and not df_malla_clean.empty:
+    df_m_calc = df_malla_clean[
+        df_malla_clean["FECHA_MALLA_DT"] == fecha_sel_rt
+    ].copy()
+  else:
     df_m_calc = df_malla_dia_rt.copy()
 
+  if (
+      not df_m_calc.empty
+      and col_malla_sup2 is not None
+      and col_malla_sup2 in df_m_calc.columns
+  ):
     df_m_calc["Supervisor2"] = (
         df_m_calc[col_malla_sup2]
         .fillna("SIN SUPERVISOR")
@@ -5963,10 +5870,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
     st.dataframe(styler_s2, use_container_width=True, hide_index=True)
-
   else:
-    st.warning(
-        f"⚠️ No se encontraron datos en Malla Día para la fecha"
-        f" {fecha_sel_rt.strftime('%Y-%m-%d')} o no se identificó la columna"
-        " 'Supervisor2'."
+    st.info(
+        "Sin registros cargados para el día seleccionado en la Malla Día."
     )
