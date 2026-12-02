@@ -5874,132 +5874,140 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   asist_por_sup = {s: 0 for s in supervisores_tabla}
   meta_dia_por_sup = {s: 0.0 for s in supervisores_tabla}
 
-  # Extraer datos reales de programación y asistencia desde Malla Día para fecha_sel_rt
+  # 1. RECONSTRUCCIÓN GLOBAL DE FECHA Y ASIGNACIÓN SOBRE MALLA DÍA
   if not df_dist_clean.empty:
-    df_m_vinc = df_dist_clean.copy()
+    col_n_vinc = next(
+        (c for c in df_dist_clean.columns if str(c).strip().lower() == "fecha"),
+        None,
+    )
+    if col_n_vinc is None and len(df_dist_clean.columns) > 13:
+      col_n_vinc = df_dist_clean.columns[13]
 
-    # Identificar columna Supervisor2 (BP / índice 67)
+    col_bb_vinc = next(
+        (
+            c
+            for c in df_dist_clean.columns
+            if str(c).strip().upper() in ["DAY", "DAY ", "DIA", "DÍA"]
+        ),
+        None,
+    )
+    if col_bb_vinc is None and len(df_dist_clean.columns) > 53:
+      col_bb_vinc = df_dist_clean.columns[53]
+
+    col_bc_vinc = next(
+        (
+            c
+            for c in df_dist_clean.columns
+            if str(c).strip().upper() in ["MES", "MES ", "MONTH"]
+        ),
+        None,
+    )
+    if col_bc_vinc is None and len(df_dist_clean.columns) > 54:
+      col_bc_vinc = df_dist_clean.columns[54]
+
+    col_bd_vinc = next(
+        (
+            c
+            for c in df_dist_clean.columns
+            if str(c).strip().upper() in ["YEAR", "YEAR ", "AÑO", "ANIO"]
+        ),
+        None,
+    )
+    if col_bd_vinc is None and len(df_dist_clean.columns) > 55:
+      col_bd_vinc = df_dist_clean.columns[55]
+
     col_bp_vinc = next(
         (
             c
-            for c in df_m_vinc.columns
+            for c in df_dist_clean.columns
             if str(c).strip().upper() in ["SUPERVISOR2", "SUPERVISOR 2"]
         ),
         None,
     )
-    if col_bp_vinc is None and len(df_m_vinc.columns) > 67:
-      col_bp_vinc = df_m_vinc.columns[67]
+    if col_bp_vinc is None and len(df_dist_clean.columns) > 67:
+      col_bp_vinc = df_dist_clean.columns[67]
 
     col_as_vinc = next(
         (
             c
-            for c in df_m_vinc.columns
+            for c in df_dist_clean.columns
             if str(c).strip().lower() in ["programado", "prog"]
         ),
         None,
     )
-    if col_as_vinc is None and len(df_m_vinc.columns) > 44:
-      col_as_vinc = df_m_vinc.columns[44]
+    if col_as_vinc is None and len(df_dist_clean.columns) > 44:
+      col_as_vinc = df_dist_clean.columns[44]
 
     col_at_vinc = next(
         (
             c
-            for c in df_m_vinc.columns
+            for c in df_dist_clean.columns
             if str(c).strip().lower() in ["logueado", "log"]
         ),
         None,
     )
-    if col_at_vinc is None and len(df_m_vinc.columns) > 45:
-      col_at_vinc = df_m_vinc.columns[45]
+    if col_at_vinc is None and len(df_dist_clean.columns) > 45:
+      col_at_vinc = df_dist_clean.columns[45]
 
-    # Reconstrucción de fecha si no existe
-    if "FECHA_RECONSTRUIDA" not in df_m_vinc.columns:
-      col_n_vinc = next(
-          (c for c in df_m_vinc.columns if str(c).strip().lower() == "fecha"),
-          None,
-      )
-      if col_n_vinc is None and len(df_m_vinc.columns) > 13:
-        col_n_vinc = df_m_vinc.columns[13]
+    col_au_vinc = next(
+        (
+            c
+            for c in df_dist_clean.columns
+            if str(c).strip().lower() in ["ausente", "aus"]
+        ),
+        None,
+    )
+    if col_au_vinc is None and len(df_dist_clean.columns) > 46:
+      col_au_vinc = df_dist_clean.columns[46]
 
-      col_bb_vinc = next(
-          (
-              c
-              for c in df_m_vinc.columns
-              if str(c).strip().upper() in ["DAY", "DAY ", "DIA"]
-          ),
-          None,
-      )
-      if col_bb_vinc is None and len(df_m_vinc.columns) > 53:
-        col_bb_vinc = df_m_vinc.columns[53]
+    fechas_constructed = []
+    for idx, row in df_dist_clean.iterrows():
+      f_obj = None
+      if col_n_vinc and pd.notna(row[col_n_vinc]):
+        val_n = str(row[col_n_vinc]).strip()
+        if val_n not in ["0", "0.0", "nan", "None", ""]:
+          p_n = pd.to_datetime(val_n, errors="coerce", dayfirst=True)
+          if pd.notna(p_n) and p_n.year >= 2000:
+            f_obj = p_n.date()
+      if f_obj is None:
+        try:
+          d_raw = (
+              str(row[col_bb_vinc])
+              if col_bb_vinc and pd.notna(row[col_bb_vinc])
+              else ""
+          )
+          m_raw = (
+              str(row[col_bc_vinc])
+              if col_bc_vinc and pd.notna(row[col_bc_vinc])
+              else ""
+          )
+          y_raw = (
+              str(row[col_bd_vinc])
+              if col_bd_vinc and pd.notna(row[col_bd_vinc])
+              else ""
+          )
 
-      col_bc_vinc = next(
-          (
-              c
-              for c in df_m_vinc.columns
-              if str(c).strip().upper() in ["MES", "MES ", "MONTH"]
-          ),
-          None,
-      )
-      if col_bc_vinc is None and len(df_m_vinc.columns) > 54:
-        col_bc_vinc = df_m_vinc.columns[54]
+          d_digits = re.findall(r"\d+", d_raw)
+          d_val = int(d_digits[-1]) if d_digits else None
+          m_clean = m_raw.strip().upper()
+          m_val = MESES_DICT.get(m_clean)
+          if not m_val and m_clean.isdigit():
+            m_val = int(m_clean)
+          y_digits = re.findall(r"\d+", y_raw)
+          y_val = int(y_digits[0]) if y_digits else None
 
-      col_bd_vinc = next(
-          (
-              c
-              for c in df_m_vinc.columns
-              if str(c).strip().upper() in ["YEAR", "YEAR ", "AÑO"]
-          ),
-          None,
-      )
-      if col_bd_vinc is None and len(df_m_vinc.columns) > 55:
-        col_bd_vinc = df_m_vinc.columns[55]
+          if d_val and m_val and y_val:
+            f_obj = date(y_val, m_val, d_val)
+        except Exception:
+          f_obj = None
+      fechas_constructed.append(f_obj)
 
-      fechas_constructed = []
-      for idx, row in df_m_vinc.iterrows():
-        f_obj = None
-        if col_n_vinc and pd.notna(row[col_n_vinc]):
-          val_n = str(row[col_n_vinc]).strip()
-          if val_n not in ["0", "0.0", "nan", "None", ""]:
-            p_n = pd.to_datetime(val_n, errors="coerce", dayfirst=True)
-            if pd.notna(p_n) and p_n.year >= 2000:
-              f_obj = p_n.date()
-        if f_obj is None:
-          try:
-            d_raw = (
-                str(row[col_bb_vinc])
-                if col_bb_vinc and pd.notna(row[col_bb_vinc])
-                else ""
-            )
-            m_raw = (
-                str(row[col_bc_vinc])
-                if col_bc_vinc and pd.notna(row[col_bc_vinc])
-                else ""
-            )
-            y_raw = (
-                str(row[col_bd_vinc])
-                if col_bd_vinc and pd.notna(row[col_bd_vinc])
-                else ""
-            )
+    # Asignación segura garantizada en el DataFrame global de Malla Día
+    df_dist_clean["FECHA_RECONSTRUIDA"] = fechas_constructed
 
-            d_digits = re.findall(r"\d+", d_raw)
-            d_val = int(d_digits[-1]) if d_digits else None
-            m_clean = m_raw.strip().upper()
-            m_val = MESES_DICT.get(m_clean)
-            if not m_val and m_clean.isdigit():
-              m_val = int(m_clean)
-            y_digits = re.findall(r"\d+", y_raw)
-            y_val = int(y_digits[0]) if y_digits else None
-
-            if d_val and m_val and y_val:
-              f_obj = date(y_val, m_val, d_val)
-          except Exception:
-            f_obj = None
-        fechas_constructed.append(f_obj)
-      df_m_vinc["FECHA_RECONSTRUIDA"] = fechas_constructed
-
-    # Filtrar Malla Día por la fecha seleccionada en el módulo
-    df_m_vinc_dia = df_m_vinc[
-        df_m_vinc["FECHA_RECONSTRUIDA"] == fecha_sel_rt
+    # Filtrar datos para la fecha seleccionada en el módulo Real Time
+    df_m_vinc_dia = df_dist_clean[
+        df_dist_clean["FECHA_RECONSTRUIDA"] == fecha_sel_rt
     ].copy()
 
     if not df_m_vinc_dia.empty and col_bp_vinc in df_m_vinc_dia.columns:
@@ -6026,7 +6034,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           else 0
       )
 
-      # Vincular nombres de Supervisor2 de Malla Día con la lista oficial de Ventas
+      # Mapear Supervisor2 de Malla Día con la lista oficial de Ventas
       df_m_vinc_dia["SUP_MAPPED"] = df_m_vinc_dia[col_bp_vinc].apply(
           lambda raw: obtener_llave_supervisor(raw, supervisores_tabla)
       )
@@ -6395,7 +6403,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       " (Día), BC (Mes) y BD (Año)."
   )
 
-  if not df_dist_clean.empty:
+  if not df_dist_clean.empty and "FECHA_RECONSTRUIDA" in df_dist_clean.columns:
     df_m_raw = df_dist_clean.copy()
 
     col_bp_sup2 = next(
@@ -6466,7 +6474,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
             "📅 Fecha Exclusiva Malla Día:",
             options=list(opciones_fecha_map.keys()),
             index=idx_default,
-            key="rt_malla_fecha_bb_bc_bd_final",
+            key="rt_malla_fecha_bb_bc_bd_final_fixed",
         )
 
       fecha_sel_dt = opciones_fecha_map[opcion_sel]
