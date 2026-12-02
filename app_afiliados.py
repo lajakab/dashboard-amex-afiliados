@@ -4670,6 +4670,18 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       "OCT": 10,
       "NOV": 11,
       "DIC": 12,
+      "JANUARY": 1,
+      "FEBRUARY": 2,
+      "MARCH": 3,
+      "APRIL": 4,
+      "MAY": 5,
+      "JUNE": 6,
+      "JULY": 7,
+      "AUGUST": 8,
+      "SEPTEMBER": 9,
+      "OCTOBER": 10,
+      "NOVEMBER": 11,
+      "DECEMBER": 12,
   }
 
   def render_pila_bar(pct):
@@ -4678,6 +4690,119 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     return f"""<div style="background-color:#e5e7eb; border-radius:4px; height:8px; width:100%; margin-top:6px; overflow:hidden;">
             <div style="background-color:{color}; width:{p:.1f}%; height:100%;"></div>
         </div>"""
+
+  # -------------------------------------------------------------------------
+  # PARSER ULTRA-ROBUSTO DE FECHA PARA MALLA DÍA (DAY, MES, YEAR)
+  # -------------------------------------------------------------------------
+  def to_int_safe(val):
+    if pd.isna(val) or val is None:
+      return None
+    s = str(val).strip().split(".")[0].strip()
+    if s.isdigit():
+      return int(s)
+    return None
+
+  def to_month_safe(val):
+    if pd.isna(val) or val is None:
+      return None
+    s = str(val).strip().upper()
+    for orig, dest in [
+        ("Á", "A"),
+        ("É", "E"),
+        ("Í", "I"),
+        ("Ó", "O"),
+        ("Ú", "U"),
+    ]:
+      s = s.replace(orig, dest)
+    s_clean = s.split(".")[0].strip()
+    if s_clean.isdigit():
+      m = int(s_clean)
+      return m if 1 <= m <= 12 else None
+    return MESES_DICT.get(s, None)
+
+  def extraer_fechas_malla_absoluto(df):
+    if df.empty:
+      return pd.Series(None, index=df.index)
+
+    cols = list(df.columns)
+    c_day = None
+    c_mes = None
+    c_year = None
+
+    for c in cols:
+      c_str = str(c).strip().upper()
+      if not c_day and (
+          c_str in ["DAY", "DIA", "BB", "DAY ", "DIA "]
+          or c_str == "DAY"
+          or c_str == "DIA"
+      ):
+        c_day = c
+      if not c_mes and (
+          c_str in ["MES", "MONTH", "BC", "MES ", "MONTH "]
+          or c_str == "MES"
+          or c_str == "MONTH"
+      ):
+        c_mes = c
+      if not c_year and (
+          c_str in ["YEAR", "ANIO", "AÑO", "BD", "YEAR ", "ANIO "]
+          or c_str == "YEAR"
+          or c_str == "AÑO"
+          or c_str == "ANIO"
+      ):
+        c_year = c
+
+    if not c_day or not c_mes or not c_year:
+      for c in cols:
+        c_str = str(c).strip().upper()
+        if not c_day and ("DAY" in c_str or "DIA" in c_str or c_str == "BB"):
+          c_day = c
+        if not c_mes and (
+            "MES" in c_str or "MONTH" in c_str or c_str == "BC"
+        ):
+          c_mes = c
+        if not c_year and (
+            "YEAR" in c_str or "AÑO" in c_str or "ANIO" in c_str or c_str == "BD"
+        ):
+          c_year = c
+
+    if (not c_day or not c_mes or not c_year) and len(cols) >= 56:
+      if not c_day:
+        c_day = cols[53]
+      if not c_mes:
+        c_mes = cols[54]
+      if not c_year:
+        c_year = cols[55]
+
+    if c_day and c_mes and c_year:
+
+      def _parse_row(r):
+        d = to_int_safe(r[c_day])
+        m = to_month_safe(r[c_mes])
+        y = to_int_safe(r[c_year])
+        if d and m and y and 1 <= d <= 31 and 1 <= m <= 12 and 2000 <= y <= 2100:
+          try:
+            return date(y, m, d)
+          except Exception:
+            pass
+        return None
+
+      s_parsed = df.apply(_parse_row, axis=1)
+      if s_parsed.notna().any():
+        return s_parsed
+
+    for c in cols:
+      c_str = str(c).strip().upper()
+      if any(k in c_str for k in ["FECHA", "DATE", "LOGIN", "FEC"]):
+        s_dt = pd.to_datetime(df[c], errors="coerce", dayfirst=True)
+        if s_dt.notna().any():
+          return s_dt.dt.date
+
+    for c in cols:
+      s_dt = pd.to_datetime(df[c], errors="coerce", dayfirst=True)
+      if s_dt.notna().sum() > 0.5 * len(df):
+        return s_dt.dt.date
+
+    return pd.Series(None, index=df.index)
 
   # -------------------------------------------------------------------------
   # 1. FILTROS Y CONTROLES MANUALES EN LA BARRA LATERAL IZQUIERDA
@@ -5156,128 +5281,13 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
   # -------------------------------------------------------------------------
-  # 4. CONSTRUCTOR INDEPENDIENTE DE FECHA MALLA DÍA (BB Day, BC Mes, BD Year)
+  # 4. PREPARACIÓN DE MALLA DÍA Y ASIGNACIÓN DE FECHA ROBÚSTA
   # -------------------------------------------------------------------------
   df_dist_clean = (
       df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
   )
-
-  def construir_fecha_malla_bb_bc_bd(df):
-    if df.empty:
-      return pd.Series(None, index=df.index)
-
-    cols_upper = {str(c).strip().upper(): c for c in df.columns}
-
-    c_day = next(
-        (
-            cols_upper[k]
-            for k in ["DAY", "DIA", "DAY ", "DIA ", "BB"]
-            if k in cols_upper
-        ),
-        None,
-    )
-    c_mes = next(
-        (
-            cols_upper[k]
-            for k in ["MES", "MONTH", "MES ", "BC"]
-            if k in cols_upper
-        ),
-        None,
-    )
-    c_year = next(
-        (
-            cols_upper[k]
-            for k in ["YEAR", "ANIO", "AÑO", "YEAR ", "BD"]
-            if k in cols_upper
-        ),
-        None,
-    )
-
-    if not c_day or not c_mes or not c_year:
-      for col in df.columns:
-        c_str = str(col).strip().upper()
-        if not c_day and ("DAY" in c_str or c_str == "BB"):
-          c_day = col
-        if not c_mes and ("MES" in c_str or c_str == "BC"):
-          c_mes = col
-        if not c_year and ("YEAR" in c_str or c_str == "BD"):
-          c_year = col
-
-    if not c_day and len(df.columns) > 53:
-      c_day = df.columns[53]
-    if not c_mes and len(df.columns) > 54:
-      c_mes = df.columns[54]
-    if not c_year and len(df.columns) > 55:
-      c_year = df.columns[55]
-
-    if c_day and c_mes and c_year:
-
-      def _build_row_date(r):
-        try:
-          d_val = r[c_day]
-          if pd.isna(d_val) or d_val is None:
-            return None
-          d_str = str(d_val).strip().split(".")[0]
-          if not d_str.isdigit():
-            return None
-          d = int(d_str)
-
-          m_val = r[c_mes]
-          if pd.isna(m_val) or m_val is None:
-            return None
-          m_str = str(m_val).strip().upper()
-          for orig, dest in [
-              ("Á", "A"),
-              ("É", "E"),
-              ("Í", "I"),
-              ("Ó", "O"),
-              ("Ú", "U"),
-          ]:
-            m_str = m_str.replace(orig, dest)
-
-          if m_str.isdigit():
-            m = int(m_str)
-          elif m_str.endswith(".0") and m_str[:-2].isdigit():
-            m = int(m_str[:-2])
-          else:
-            m = MESES_DICT.get(m_str, None)
-
-          y_val = r[c_year]
-          if pd.isna(y_val) or y_val is None:
-            return None
-          y_str = str(y_val).strip().split(".")[0]
-          if not y_str.isdigit():
-            return None
-          y = int(y_str)
-
-          if (
-              d
-              and m
-              and y
-              and 1 <= d <= 31
-              and 1 <= m <= 12
-              and 2000 <= y <= 2100
-          ):
-            return date(y, m, d)
-        except Exception:
-          pass
-        return None
-
-      series_fechas = df.apply(_build_row_date, axis=1)
-      if series_fechas.notna().any():
-        return series_fechas
-
-    if col_malla_fecha and col_malla_fecha in df.columns:
-      s_dt = pd.to_datetime(
-          df[col_malla_fecha], errors="coerce", dayfirst=True
-      ).dt.date
-      if s_dt.notna().any():
-        return s_dt
-
-    return pd.Series(None, index=df.index)
-
   if not df_dist_clean.empty:
-    df_dist_clean["FECHA_MALLA_DT"] = construir_fecha_malla_bb_bc_bd(
+    df_dist_clean["FECHA_MALLA_DT"] = extraer_fechas_malla_absoluto(
         df_dist_clean
     )
 
@@ -6284,37 +6294,43 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       " de fecha."
   )
 
-  # Extracción autónoma de fechas disponibles solo desde Malla Día (BB, BC, BD)
-  fechas_malla_indep_set = set()
+  # Carga limpia de Malla Día y extracción de fechas con parser ultra-robusto
+  df_malla_indep_raw = (
+      df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
+  )
+
+  if not df_malla_indep_raw.empty:
+    df_malla_indep_raw["FECHA_MALLA_DT"] = extraer_fechas_malla_absoluto(
+        df_malla_indep_raw
+    )
+
+  fechas_malla_validas_list = []
   if (
-      not df_dist_clean.empty
-      and "FECHA_MALLA_DT" in df_dist_clean.columns
+      not df_malla_indep_raw.empty
+      and "FECHA_MALLA_DT" in df_malla_indep_raw.columns
   ):
-    fechas_malla_indep_set.update([
+    fechas_malla_validas_list = sorted([
         f
-        for f in df_dist_clean["FECHA_MALLA_DT"].dropna().unique()
+        for f in df_malla_indep_raw["FECHA_MALLA_DT"].dropna().unique()
         if isinstance(f, date)
     ])
 
-  if not fechas_malla_indep_set:
-    fechas_malla_indep_set.add(date.today())
+  if not fechas_malla_validas_list:
+    fechas_malla_validas_list = [date.today()]
 
-  fechas_malla_indep_list = sorted(list(fechas_malla_indep_set))
-
-  # Selector de fecha independiente en pantalla
   col_indep_f1, _ = st.columns([2, 2])
   with col_indep_f1:
     fecha_sel_malla_indep = st.selectbox(
         "📅 Fecha Exclusiva Malla Día (Supervisor2):",
-        options=fechas_malla_indep_list,
+        options=fechas_malla_validas_list,
         format_func=lambda d: d.strftime("%Y-%m-%d (%A)"),
-        index=len(fechas_malla_indep_list) - 1,
-        key="rt_malla_indep_fecha_sel",
+        index=len(fechas_malla_validas_list) - 1,
+        key="rt_malla_indep_fecha_sel_v2",
     )
 
   # Detección autónoma de la columna BP ('Supervisor2')
   col_malla_sup2_indep = None
-  if not df_dist_clean.empty:
+  if not df_malla_indep_raw.empty:
     for pref in [
         "SUPERVISOR2",
         "SUPERVISOR 2",
@@ -6322,23 +6338,22 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         "SUPERVISOR_2",
         "SUPERVISOR",
     ]:
-      for c in df_dist_clean.columns:
+      for c in df_malla_indep_raw.columns:
         if str(c).strip().upper() == pref:
           col_malla_sup2_indep = c
           break
       if col_malla_sup2_indep:
         break
 
-    if not col_malla_sup2_indep and len(df_dist_clean.columns) > 67:
-      col_malla_sup2_indep = df_dist_clean.columns[67]
+    if not col_malla_sup2_indep and len(df_malla_indep_raw.columns) > 67:
+      col_malla_sup2_indep = df_malla_indep_raw.columns[67]
 
-  # Filtrado independiente sobre la fecha seleccionada exclusivamente para Malla Día
   df_m_calc_indep = (
-      df_dist_clean[
-          df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_malla_indep
+      df_malla_indep_raw[
+          df_malla_indep_raw["FECHA_MALLA_DT"] == fecha_sel_malla_indep
       ].copy()
-      if not df_dist_clean.empty
-      and "FECHA_MALLA_DT" in df_dist_clean.columns
+      if not df_malla_indep_raw.empty
+      and "FECHA_MALLA_DT" in df_malla_indep_raw.columns
       else pd.DataFrame()
   )
 
@@ -6358,16 +6373,19 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
     col_malla_prog_indep = get_malla_col_robust(
-        df_dist_clean,
+        df_malla_indep_raw,
         "P",
         15,
         ["PROGRAMADO", "PROG", "ES_PROG", "dia_cantidad programado"],
     )
     col_malla_log_indep = get_malla_col_robust(
-        df_dist_clean, "AT", 45, ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"]
+        df_malla_indep_raw,
+        "AT",
+        45,
+        ["LOGUEADO", "LOG", "ASISTE", "ASISTENCIA"],
     )
     col_malla_aus_indep = get_malla_col_robust(
-        df_dist_clean, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"]
+        df_malla_indep_raw, "AU", 46, ["AUSENTE", "AUS", "INCAPACIDAD"]
     )
 
     def es_uno(val):
@@ -6383,7 +6401,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
     df_m_calc_indep["IS_PROG"] = (
         df_m_calc_indep[col_malla_prog_indep].apply(es_uno).astype(int)
-        if col_malla_prog_indep and col_malla_prog_indep in df_m_calc_indep.columns
+        if col_malla_prog_indep
+        and col_malla_prog_indep in df_m_calc_indep.columns
         else 1
     )
 
@@ -6399,7 +6418,9 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         else 0
     )
 
-    df_resumen_sup2 = df_m_calc_indep.groupby("Supervisor2", as_index=False).agg(
+    df_resumen_sup2 = df_m_calc_indep.groupby(
+        "Supervisor2", as_index=False
+    ).agg(
         Programados=("IS_PROG", "sum"),
         Asistencias=("IS_LOG", "sum"),
         Ausencias=("IS_AUS", "sum"),
@@ -6429,9 +6450,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         "% Ausentismo": tot_pct_aus2,
     }])
 
-    df_final_sup2 = pd.concat(
-        [df_resumen_sup2, df_tot_s2], ignore_index=True
-    )
+    df_final_sup2 = pd.concat([df_resumen_sup2, df_tot_s2], ignore_index=True)
 
     format_s2 = {
         "Programados": "{:,.0f}",
@@ -6478,6 +6497,6 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
   else:
     st.info(
-        f"Sin registros cargados en Malla Día para la fecha seleccionada"
+        "Sin registros cargados en Malla Día para la fecha seleccionada"
         f" ({fecha_sel_malla_indep.strftime('%Y-%m-%d')})."
     )
