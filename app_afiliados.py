@@ -4642,7 +4642,9 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       " productividad SPH y asistencia de operación."
   )
 
-  # DICCIONARIO AUXILIAR PARA MAPEO DE MESES EN TEXTO
+  # -------------------------------------------------------------------------
+  # DICCIONARIO AUXILIAR PARA MAPEO DE MESES EN TEXTO A NÚMERO
+  # -------------------------------------------------------------------------
   MESES_DICT = {
       "ENERO": 1,
       "FEBRERO": 2,
@@ -5154,69 +5156,145 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
   # -------------------------------------------------------------------------
-  # 4. FILTROS DEPENDIENTES EN PANTALLA Y PARSEO ROBÚSTO DE FECHAS MALLA
+  # 4. CONSTRUCCIÓN DE FECHA INTERNA DE MALLA DÍA (BB Day, BC Mes, BD Year)
   # -------------------------------------------------------------------------
   st.markdown(
       "##### 🎛️ Filtros de la Vista Real Time (Día, Supervisor y Asesor)"
   )
 
-  fechas_unicas = set()
-  if not df_vta_rt.empty and "F_VTA_DATE" in df_vta_rt.columns:
-    fechas_validas = df_vta_rt["F_VTA_DATE"].dropna().unique()
-    fechas_unicas.update([f for f in fechas_validas if isinstance(f, date)])
-
   df_dist_clean = (
       df_distribucion.copy() if not df_distribucion.empty else pd.DataFrame()
   )
 
-  # EXTRACCIÓN ROBÚSTA DE FECHA DE MALLA DÍA (DESGLOSE COLUMNAS BB, BC, BD + FALLBACK)
-  def extraer_fecha_malla_robusta(df, col_fecha_fallback):
+  def construir_fecha_malla_bb_bc_bd(df):
     if df.empty:
       return pd.Series(None, index=df.index)
 
     cols_upper = {str(c).strip().upper(): c for c in df.columns}
-    c_day = cols_upper.get("DAY")
-    c_mes = cols_upper.get("MES")
-    c_year = cols_upper.get("YEAR")
+
+    # Búsqueda por nombre de columna
+    c_day = next(
+        (
+            cols_upper[k]
+            for k in ["DAY", "DIA", "DAY ", "DIA ", "BB"]
+            if k in cols_upper
+        ),
+        None,
+    )
+    c_mes = next(
+        (
+            cols_upper[k]
+            for k in ["MES", "MONTH", "MES ", "BC"]
+            if k in cols_upper
+        ),
+        None,
+    )
+    c_year = next(
+        (
+            cols_upper[k]
+            for k in ["YEAR", "ANIO", "AÑO", "YEAR ", "BD"]
+            if k in cols_upper
+        ),
+        None,
+    )
+
+    # Búsqueda secundaria por índice o coincidencia parcial
+    if not c_day or not c_mes or not c_year:
+      for col in df.columns:
+        c_str = str(col).strip().upper()
+        if not c_day and ("DAY" in c_str or c_str == "BB"):
+          c_day = col
+        if not c_mes and ("MES" in c_str or c_str == "BC"):
+          c_mes = col
+        if not c_year and ("YEAR" in c_str or c_str == "BD"):
+          c_year = col
+
+    # Fallback por índice físico de columnas (BB=53, BC=54, BD=55 en base cero)
+    if not c_day and len(df.columns) > 53:
+      c_day = df.columns[53]
+    if not c_mes and len(df.columns) > 54:
+      c_mes = df.columns[54]
+    if not c_year and len(df.columns) > 55:
+      c_year = df.columns[55]
 
     if c_day and c_mes and c_year:
 
-      def _build_date(r):
+      def _build_row_date(r):
         try:
+          # Day (BB)
           d_val = r[c_day]
+          if pd.isna(d_val) or d_val is None:
+            return None
+          d_str = str(d_val).strip().split(".")[0]
+          if not d_str.isdigit():
+            return None
+          d = int(d_str)
+
+          # Mes (BC)
           m_val = r[c_mes]
+          if pd.isna(m_val) or m_val is None:
+            return None
+          m_str = str(m_val).strip().upper()
+          for orig, dest in [
+              ("Á", "A"),
+              ("É", "E"),
+              ("Í", "I"),
+              ("Ó", "O"),
+              ("Ú", "U"),
+          ]:
+            m_str = m_str.replace(orig, dest)
+
+          if m_str.isdigit():
+            m = int(m_str)
+          elif m_str.endswith(".0") and m_str[:-2].isdigit():
+            m = int(m_str[:-2])
+          else:
+            m = MESES_DICT.get(m_str, None)
+
+          # Year (BD)
           y_val = r[c_year]
-          if pd.notna(d_val) and pd.notna(m_val) and pd.notna(y_val):
-            d = int(float(str(d_val).strip()))
-            m_str = str(m_val).strip().upper()
-            m = (
-                int(m_str)
-                if m_str.isdigit()
-                else MESES_DICT.get(m_str, None)
-            )
-            y = int(float(str(y_val).strip()))
-            if d and m and y:
-              return date(y, m, d)
-        except:
+          if pd.isna(y_val) or y_val is None:
+            return None
+          y_str = str(y_val).strip().split(".")[0]
+          if not y_str.isdigit():
+            return None
+          y = int(y_str)
+
+          if (
+              d
+              and m
+              and y
+              and 1 <= d <= 31
+              and 1 <= m <= 12
+              and 2000 <= y <= 2100
+          ):
+            return date(y, m, d)
+        except Exception:
           pass
         return None
 
-      dates_built = df.apply(_build_date, axis=1)
-      if dates_built.notna().any():
-        return dates_built
+      series_fechas = df.apply(_build_row_date, axis=1)
+      if series_fechas.notna().any():
+        return series_fechas
 
-    if col_fecha_fallback and col_fecha_fallback in df.columns:
+    # Fallback si viniera columna completa tipo FECHA en la malla
+    if col_malla_fecha and col_malla_fecha in df.columns:
       s_dt = pd.to_datetime(
-          df[col_fecha_fallback], errors="coerce", dayfirst=True
+          df[col_malla_fecha], errors="coerce", dayfirst=True
       ).dt.date
       if s_dt.notna().any():
         return s_dt
 
     return pd.Series(None, index=df.index)
 
+  fechas_unicas = set()
+  if not df_vta_rt.empty and "F_VTA_DATE" in df_vta_rt.columns:
+    fechas_validas = df_vta_rt["F_VTA_DATE"].dropna().unique()
+    fechas_unicas.update([f for f in fechas_validas if isinstance(f, date)])
+
   if not df_dist_clean.empty:
-    df_dist_clean["FECHA_MALLA_DT"] = extraer_fecha_malla_robusta(
-        df_dist_clean, col_malla_fecha
+    df_dist_clean["FECHA_MALLA_DT"] = construir_fecha_malla_bb_bc_bd(
+        df_dist_clean
     )
     fechas_malla_validas = df_dist_clean["FECHA_MALLA_DT"].dropna().unique()
     fechas_unicas.update(
@@ -5255,7 +5333,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
       else pd.DataFrame()
   )
 
-  # Supervisores extraídos de la tabla de Ventas
+  # Supervisores extraídos de Ventas
   sups_vta_list = []
   if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
     sups_vta_list = sorted([
@@ -5765,7 +5843,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8. ANÁLISIS POR SUPERVISOR (MAPEO DE APELLIDOS Y NOMBRES DE MALLA DÍA ➔ VENTAS)
+  # 8. ANÁLISIS POR SUPERVISOR (MAPEO NOMBRES APELLIDOS MALLA ➔ VENTAS)
   # -------------------------------------------------------------------------
   sups_ventas_unicos = []
   if not df_vta_rt.empty and "Supervisor" in df_vta_rt.columns:
@@ -5797,12 +5875,10 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
 
   malla_con_datos = False
   if not df_distribucion.empty and col_malla_sup is not None:
-    df_m_work = df_distribucion.copy()
+    df_m_work = df_dist_clean.copy()
 
-    if col_malla_fecha is not None and "FECHA_MALLA_DT" in df_dist_clean.columns:
-      df_m_work = df_dist_clean[
-          df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_rt
-      ].copy()
+    if "FECHA_MALLA_DT" in df_m_work.columns:
+      df_m_work = df_m_work[df_m_work["FECHA_MALLA_DT"] == fecha_sel_rt].copy()
 
     if not df_m_work.empty:
       unique_malla_sups = df_m_work[col_malla_sup].dropna().astype(str).unique()
@@ -6208,18 +6284,18 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.divider()
 
   # -------------------------------------------------------------------------
-  # 8.4 TABLA SOLICITADA: CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2 (BP)
+  # 8.4 TABLA CONTROL DIRECTO MALLA DÍA POR SUPERVISOR2 (COLUMNA BP)
   # -------------------------------------------------------------------------
   st.subheader(
       "📋 Control Directo Malla Día por Supervisor2"
       f" ({fecha_sel_rt.strftime('%Y-%m-%d')})"
   )
   st.caption(
-      "Esta tabla consulta exclusivamente la hoja 'Malla Día' del Parquet agrupando"
-      " por la columna BP ('Supervisor2') para la fecha seleccionada."
+      "Esta tabla consulta la hoja 'Malla Día' agrupando por la columna BP"
+      " ('Supervisor2') para la fecha seleccionada."
   )
 
-  # Identificación explícita de la columna BP (Supervisor2)
+  # Detección de la columna Supervisor2 (BP)
   col_malla_sup2 = None
   if not df_dist_clean.empty:
     for pref in [
@@ -6235,6 +6311,9 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           break
       if col_malla_sup2:
         break
+
+    if not col_malla_sup2 and len(df_dist_clean.columns) > 67:
+      col_malla_sup2 = df_dist_clean.columns[67]
 
   df_m_calc = (
       df_dist_clean[df_dist_clean["FECHA_MALLA_DT"] == fecha_sel_rt].copy()
@@ -6278,7 +6357,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         return True
       try:
         return float(s) == 1.0
-      except:
+      except Exception:
         return False
 
     df_m_calc["IS_PROG"] = (
