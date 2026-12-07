@@ -339,22 +339,119 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
 
-    def parse_fecha_sucia(serie, año):
-      def extract_date(val):
-        if pd.isna(val) or val == "" or val == "nan": return pd.NaT
+   def parse_fecha_sucia(serie, año):
+    def extract_date(val):
+        if pd.isna(val) or val == "" or val == "nan" or val is None:
+            return pd.NaT
+        if isinstance(val, (datetime, date)):
+            return val if isinstance(val, date) else val.date()
         val_str = str(val).strip().lower()
         if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-          try: return pd.to_datetime(val_str[:10]).date()
-          except: pass
+            try:
+                return pd.to_datetime(val_str[:10]).date()
+            except Exception:
+                pass
         m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
         if m:
-          d, mes_str = int(m.group(1)), m.group(2)
-          m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
-          try: return date(año, m_num, d)
-          except: pass
-        try: return pd.to_datetime(val, errors="coerce").date()
-        except: return pd.NaT
-      return serie.apply(extract_date)
+            d, mes_str = int(m.group(1)), m.group(2)
+            m_num = {
+                "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+                "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12
+            }.get(mes_str, 1)
+            try:
+                return date(año, m_num, d)
+            except Exception:
+                pass
+        try:
+            res = pd.to_datetime(val, errors="coerce")
+            return res.date() if pd.notna(res) else pd.NaT
+        except Exception:
+            return pd.NaT
+    return serie.apply(extract_date)
+
+if not df_ppto.empty:
+    # Normalización sin acentos ni espacios extra para la búsqueda dinámica
+    cols_norm = [
+        str(c).strip().lower()
+        .replace("á", "a").replace("é", "e").replace("í", "i")
+        .replace("ó", "o").replace("ú", "u")
+        for c in df_ppto.columns
+    ]
+    col_map = dict(zip(cols_norm, df_ppto.columns))
+
+    # 1. Búsqueda de columna de Fecha/Día
+    col_f = None
+    for c_norm in cols_norm:
+        if c_norm in ["dia", "fecha", "f_vta", "f_call", "date", "dia_habil"] or "dia" in c_norm or "fecha" in c_norm:
+            col_f = col_map[c_norm]
+            break
+
+    # 2. Búsqueda de Meta Día Lead Efectivo
+    col_m_dia = None
+    for c_norm in cols_norm:
+        if ("meta" in c_norm and ("dia" in c_norm or "lead" in c_norm or "le" in c_norm)) or c_norm in ["meta dia", "meta_dia", "meta le"]:
+            col_m_dia = col_map[c_norm]
+            break
+
+    # 3. Búsqueda de Meta Asesor
+    col_m_as = None
+    for c_norm in cols_norm:
+        if "asesor" in c_norm or "agente" in c_norm:
+            col_m_as = col_map[c_norm]
+            break
+
+    # 4. Búsqueda de Meta AP Mes
+    col_m_ap_m = None
+    for c_norm in cols_norm:
+        if ("meta" in c_norm or "ap" in c_norm) and "mes" in c_norm:
+            col_m_ap_m = col_map[c_norm]
+            break
+
+    # 5. Búsqueda de Meta AP Cosecha
+    col_m_ap_c = None
+    for c_norm in cols_norm:
+        if ("meta" in c_norm or "ap" in c_norm) and ("cosecha" in c_norm or "cos" in c_norm):
+            col_m_ap_c = col_map[c_norm]
+            break
+
+    # Respaldos posicionales según el ancho de la tabla en Parquet
+    n_cols = len(df_ppto.columns)
+    if n_cols > 36:
+        if not col_f: col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
+        if not col_m_dia and n_cols > 37: col_m_dia = df_ppto.columns[37]
+        if not col_m_as and n_cols > 38: col_m_as = df_ppto.columns[38]
+        if not col_m_ap_m and n_cols > 39: col_m_ap_m = df_ppto.columns[39]
+        if not col_m_ap_c and n_cols > 40: col_m_ap_c = df_ppto.columns[40]
+    elif n_cols >= 5:
+        if not col_f: col_f = df_ppto.columns[0]
+        if not col_m_dia: col_m_dia = df_ppto.columns[1]
+        if not col_m_as: col_m_as = df_ppto.columns[2]
+        if not col_m_ap_m: col_m_ap_m = df_ppto.columns[3]
+        if not col_m_ap_c: col_m_ap_c = df_ppto.columns[4]
+    elif n_cols > 0 and not col_f:
+        col_f = df_ppto.columns[0]
+
+    if col_f:
+        df_ppto_temp = df_ppto.copy()
+        df_ppto_temp["Fecha"] = parse_fecha_sucia(df_ppto_temp[col_f], año_sel)
+        df_ppto_temp["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto_temp[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
+        df_ppto_temp["Meta Asesor"] = pd.to_numeric(df_ppto_temp[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
+        df_ppto_temp["Meta AP Mes"] = pd.to_numeric(df_ppto_temp[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
+        df_ppto_temp["Meta AP Cosecha"] = pd.to_numeric(df_ppto_temp[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
+
+        df_ppto_grouped = df_ppto_temp.dropna(subset=["Fecha"]).groupby("Fecha").agg({
+            "Meta Día Lead Efectivo": "max",
+            "Meta Asesor": "max",
+            "Meta AP Mes": "max",
+            "Meta AP Cosecha": "max"
+        }).reset_index()
+
+        # Limpiar columnas previas si existían vacías en df_cal antes del cruce
+        for col_m in ["Meta Día Lead Efectivo", "Meta Asesor", "Meta AP Mes", "Meta AP Cosecha"]:
+            if col_m in df_cal.columns:
+                df_cal = df_cal.drop(columns=[col_m])
+
+        df_cal = pd.merge(df_cal, df_ppto_grouped, on="Fecha", how="left")
 
     festivos_mx = holidays.Mexico(years=año_sel)
     num_dias = calendar.monthrange(año_sel, mes_sel)[1]
