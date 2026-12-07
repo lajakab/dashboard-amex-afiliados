@@ -428,7 +428,6 @@ if not df_ppto.empty:
             df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
             df_ppto["Meta AP Mes"] = pd.to_numeric(df_ppto[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
             df_ppto["Meta AP Cosecha"] = pd.to_numeric(df_ppto[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
-```[cite: 22]
         df_cal = pd.merge(
             df_cal,
             df_ppto.groupby("Fecha").agg({
