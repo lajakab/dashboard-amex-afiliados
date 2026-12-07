@@ -402,33 +402,33 @@ def parse_fecha_sucia(serie, año):
       df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
       df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
 
- if not df_ppto.empty:
-    # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
-    col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
-    col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
-    col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
-    col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
-    col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
+if not df_ppto.empty:
+        # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
+        col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
+        col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
+        col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
+        col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
+        col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
 
-    # Respaldo por posición si los nombres sufren variaciones menores
-    if not col_f and len(df_ppto.columns) > 36:
-        col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
-    if not col_m_dia and len(df_ppto.columns) > 37:
-        col_m_dia = df_ppto.columns[37]
-    if not col_m_as and len(df_ppto.columns) > 38:
-        col_m_as = df_ppto.columns[38]
-    if not col_m_ap_m and len(df_ppto.columns) > 39:
-        col_m_ap_m = df_ppto.columns[39]
-    if not col_m_ap_c and len(df_ppto.columns) > 40:
-        col_m_ap_c = df_ppto.columns[40]
+        # Respaldo por posición si los nombres sufren variaciones menores
+        if not col_f and len(df_ppto.columns) > 36:
+            col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
+        if not col_m_dia and len(df_ppto.columns) > 37:
+            col_m_dia = df_ppto.columns[37]
+        if not col_m_as and len(df_ppto.columns) > 38:
+            col_m_as = df_ppto.columns[38]
+        if not col_m_ap_m and len(df_ppto.columns) > 39:
+            col_m_ap_m = df_ppto.columns[39]
+        if not col_m_ap_c and len(df_ppto.columns) > 40:
+            col_m_ap_c = df_ppto.columns[40]
 
-    if col_f:
-        df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
-        df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
-        df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
-        df_ppto["Meta AP Mes"] = pd.to_numeric(df_ppto[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
-        df_ppto["Meta AP Cosecha"] = pd.to_numeric(df_ppto[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
-
+        if col_f:
+            df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
+            df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
+            df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
+            df_ppto["Meta AP Mes"] = pd.to_numeric(df_ppto[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
+            df_ppto["Meta AP Cosecha"] = pd.to_numeric(df_ppto[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
+```[cite: 22]
         df_cal = pd.merge(
             df_cal,
             df_ppto.groupby("Fecha").agg({
