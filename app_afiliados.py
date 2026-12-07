@@ -339,7 +339,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
 
-   def parse_fecha_sucia(serie, año):
+def parse_fecha_sucia(serie, año):
     def extract_date(val):
         if pd.isna(val) or val == "" or val == "nan" or val is None:
             return pd.NaT
