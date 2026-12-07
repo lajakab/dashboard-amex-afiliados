@@ -9,6 +9,58 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+def parse_fecha_sucia(serie, año):
+    def extract_date(val):
+        if pd.isna(val) or val == "" or val == "nan":
+            return pd.NaT
+
+        if isinstance(val, (date, pd.Timestamp, datetime)):
+            return pd.to_datetime(val).date()
+
+        val_str = str(val).strip().lower()
+
+        if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
+            try:
+                return pd.to_datetime(val_str[:10]).date()
+            except:
+                pass
+
+        m_num_map = {
+            "ene": 1, "jan": 1,
+            "feb": 2,
+            "mar": 3,
+            "abr": 4, "apr": 4,
+            "may": 5,
+            "jun": 6,
+            "jul": 7,
+            "ago": 8, "aug": 8,
+            "sep": 9, "set": 9,
+            "oct": 10,
+            "nov": 11,
+            "dic": 12, "dec": 12
+        }
+
+        m = re.search(r"(\d{1,2})[-/]([a-z]{3})", val_str)
+        if m:
+            d = int(m.group(1))
+            mes_str = m.group(2)
+            if mes_str in m_num_map:
+                try:
+                    return date(año, m_num_map[mes_str], d)
+                except:
+                    pass
+
+        try:
+            dt = pd.to_datetime(val, errors="coerce")
+            if pd.notna(dt):
+                return dt.date()
+        except:
+            pass
+
+        return pd.NaT
+
+    return serie.apply(extract_date)
+
 st.set_page_config(page_title="Informe Gerencial & Operativo Amex", layout="wide")
 
 # CSS para Tarjetas Gerenciales, Contenedores, Centrado Absoluto y Panel Gerencial
