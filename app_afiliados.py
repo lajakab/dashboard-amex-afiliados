@@ -374,9 +374,6 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         except:
             return pd.NaT
 
-    return serie.apply(extract_date)
-
-
 festivos_mx = holidays.Mexico(years=año_sel)
 num_dias = calendar.monthrange(año_sel, mes_sel)[1]
 df_cal = pd.DataFrame({"Fecha": [date(año_sel, mes_sel, d) for d in range(1, num_dias + 1)]})
