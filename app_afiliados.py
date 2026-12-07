@@ -339,36 +339,22 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
 
-def parse_fecha_sucia(serie, año):
-        def extract_date(val):
-            if pd.isna(val) or val == "" or val == "nan": return pd.NaT
-            val_str = str(val).strip().lower()
-            if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-                try: return pd.to_datetime(val_str[:10]).date()
-                except: pass
-            m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
-            if m:
-                d, mes_str = int(m.group(1)), m.group(2)
-                m_num = {
-                    "ene": 1, "jan": 1,
-                    "feb": 2,
-                    "mar": 3,
-                    "abr": 4, "apr": 4,
-                    "may": 5,
-                    "jun": 6,
-                    "jul": 7,
-                    "ago": 8, "aug": 8,
-                    "sep": 9,
-                    "oct": 10,
-                    "nov": 11,
-                    "dic": 12, "dec": 12
-                }.get(mes_str)
-                if m_num:
-                    try: return date(año, m_num, d)
-                    except: pass
-            try: return pd.to_datetime(val, errors="coerce").date()
-            except: return pd.NaT
-        return serie.apply(extract_date)
+    def parse_fecha_sucia(serie, año):
+      def extract_date(val):
+        if pd.isna(val) or val == "" or val == "nan": return pd.NaT
+        val_str = str(val).strip().lower()
+        if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
+          try: return pd.to_datetime(val_str[:10]).date()
+          except: pass
+        m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
+        if m:
+          d, mes_str = int(m.group(1)), m.group(2)
+          m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
+          try: return date(año, m_num, d)
+          except: pass
+        try: return pd.to_datetime(val, errors="coerce").date()
+        except: return pd.NaT
+      return serie.apply(extract_date)
 
     festivos_mx = holidays.Mexico(years=año_sel)
     num_dias = calendar.monthrange(año_sel, mes_sel)[1]
@@ -379,56 +365,79 @@ def parse_fecha_sucia(serie, año):
 
     dias_nombres_map = {0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves", 4: "Viernes", 5: "Sábado"}
     df_cal["Nombre_Día"] = df_cal["Día_Semana"].map(dias_nombres_map)
+    df_cal["Día_Hábil"] = [f"DH {i}" for i in range(1, len(df_cal) + 1)]
+
+    dias_semana_sel = st.sidebar.multiselect("Día de la Semana", options=list(dias_nombres_map.values()), default=[])
+    if dias_semana_sel:
+      df_cal = df_cal[df_cal["Nombre_Día"].isin(dias_semana_sel)]
+
+    fechas_mes_disp = sorted(df_cal["Fecha"].unique())
+    fechas_sel = st.sidebar.multiselect("Fechas Específicas", options=fechas_mes_disp, format_func=lambda x: x.strftime("%d-%b-%Y"))
+    if fechas_sel:
+      df_cal = df_cal[df_cal["Fecha"].isin(fechas_sel)]
+
+    if not df_cal.empty:
+      min_f, max_f = df_cal["Fecha"].min(), df_cal["Fecha"].max()
+      rango_f = st.sidebar.date_input("Rango de Fechas", value=(min_f, max_f), min_value=min_f, max_value=max_f)
+      if isinstance(rango_f, tuple) and len(rango_f) == 2:
+        df_cal = df_cal[(df_cal["Fecha"] >= rango_f[0]) & (df_cal["Fecha"] <= rango_f[1])]
 
     if not df_planta.empty and len(df_planta.columns) > 2:
-        df_planta["Fecha"] = pd.to_datetime(df_planta.iloc[:, 0], errors="coerce").dt.date
-        df_planta["Agentes Plantilla"] = pd.to_numeric(df_planta.iloc[:, 1], errors="coerce").fillna(0)
-        df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
-        df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
+      df_planta["Fecha"] = pd.to_datetime(df_planta.iloc[:, 0], errors="coerce").dt.date
+      df_planta["Agentes Plantilla"] = pd.to_numeric(df_planta.iloc[:, 1], errors="coerce").fillna(0)
+      df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
+      df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
 
-    if not df_ppto.empty:
-        col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
-        col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
-        col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
-        col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
-        col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
+  if not df_ppto.empty:
+    # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
+    col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
+    col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
+    col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
+    col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
+    col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
 
-        if not col_f and len(df_ppto.columns) > 36:
-            col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
-        if not col_m_dia and len(df_ppto.columns) > 37:
-            col_m_dia = df_ppto.columns[37]
-        if not col_m_as and len(df_ppto.columns) > 38:
-            col_m_as = df_ppto.columns[38]
-        if not col_m_ap_m and len(df_ppto.columns) > 39:
-            col_m_ap_m = df_ppto.columns[39]
-        if not col_m_ap_c and len(df_ppto.columns) > 40:
-            col_m_ap_c = df_ppto.columns[40]
+    # Respaldo por posición si los nombres sufren variaciones menores
+    if not col_f and len(df_ppto.columns) > 36:
+        col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
+    if not col_m_dia and len(df_ppto.columns) > 37:
+        col_m_dia = df_ppto.columns[37]
+    if not col_m_as and len(df_ppto.columns) > 38:
+        col_m_as = df_ppto.columns[38]
+    if not col_m_ap_m and len(df_ppto.columns) > 39:
+        col_m_ap_m = df_ppto.columns[39]
+    if not col_m_ap_c and len(df_ppto.columns) > 40:
+        col_m_ap_c = df_ppto.columns[40]
 
-        if col_f:
-            df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
-            df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
-            df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
-            df_ppto["Meta AP Mes"] = pd.to_numeric(df_ppto[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
-            df_ppto["Meta AP Cosecha"] = pd.to_numeric(df_ppto[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
-            df_cal = pd.merge(df_cal, df_ppto.groupby("Fecha").agg({
+    if col_f:
+        df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
+        df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
+        df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
+        df_ppto["Meta AP Mes"] = pd.to_numeric(df_ppto[col_m_ap_m], errors="coerce").fillna(0) if col_m_ap_m else 0
+        df_ppto["Meta AP Cosecha"] = pd.to_numeric(df_ppto[col_m_ap_c], errors="coerce").fillna(0) if col_m_ap_c else 0
+
+        df_cal = pd.merge(
+            df_cal,
+            df_ppto.groupby("Fecha").agg({
                 "Meta Día Lead Efectivo": "max",
                 "Meta Asesor": "max",
                 "Meta AP Mes": "max",
                 "Meta AP Cosecha": "max"
-            }).reset_index(), on="Fecha", how="left")
-
+            }).reset_index(),
+            on="Fecha",
+            how="left"
+        )
     if not df_malla.empty and len(df_malla.columns) > 13:
-        df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
-        col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
-        if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
-            df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
-            df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
+      df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
+      col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
+      if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
+        df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
+        df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
 
     for col in ["Agentes Plantilla", "Agentes Log", "Meta Día Lead Efectivo", "Meta Asesor", "Meta AP Mes", "Meta AP Cosecha", "Tiempo Real"]:
-        if col not in df_cal.columns: df_cal[col] = 0
+      if col not in df_cal.columns: df_cal[col] = 0
     df_cal = df_cal.fillna(0)
 
-    df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]    df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
+    df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
 
     def agrupar_ventas_dia(x):
       is_le = x["ESTADO"] == "LEAD EFECTIVO"
