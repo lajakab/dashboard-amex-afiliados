@@ -439,16 +439,19 @@ if not df_ppto.empty:
             on="Fecha",
             how="left"
         )
-    if not df_malla.empty and len(df_malla.columns) > 13:
-      df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
-      col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
-      if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
-        df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
-        df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
+ if not df_malla.empty and len(df_malla.columns) > 13:
+        df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
+        col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
+        if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
+            df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
+            df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
 
     for col in ["Agentes Plantilla", "Agentes Log", "Meta Día Lead Efectivo", "Meta Asesor", "Meta AP Mes", "Meta AP Cosecha", "Tiempo Real"]:
-      if col not in df_cal.columns: df_cal[col] = 0
+        if col not in df_cal.columns: df_cal[col] = 0
     df_cal = df_cal.fillna(0)
+
+    df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
+```[cite: 23]
 
     df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
 
