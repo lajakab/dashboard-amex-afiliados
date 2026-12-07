@@ -339,58 +339,43 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
 
-  def parse_fecha_sucia(serie, año):
-    def extract_date(val):
-        if pd.isna(val) or val == "" or str(val).strip().lower() == "nan":
-            return pd.NaT
-        # Si ya es un objeto fecha/datetime válido, retornar directamente
-        if isinstance(val, date) and not isinstance(val, datetime):
-            return val
-        if isinstance(val, (pd.Timestamp, datetime)):
-            return val.date()
-        
+    def parse_fecha_sucia(serie, año):
+      def extract_date(val):
+        if pd.isna(val) or val == "" or val == "nan": return pd.NaT
         val_str = str(val).strip().lower()
-        # Formato ISO AAAA-MM-DD
         if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-            try:
-                return pd.to_datetime(val_str[:10]).date()
-            except:
-                pass
-        
-        # Formato DD-MMM (ej. 15-ene)
+          try: return pd.to_datetime(val_str[:10]).date()
+          except: pass
         m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
         if m:
-            d, mes_str = int(m.group(1)), m.group(2)
-            m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
-            try:
-                return date(año, m_num, d)
-            except:
-                pass
-        
-        # Conversión genérica de respaldo
-        try:
-            res = pd.to_datetime(val, errors="coerce")
-            return res.date() if pd.notna(res) else pd.NaT
-        except:
-            return pd.NaT
+          d, mes_str = int(m.group(1)), m.group(2)
+          m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
+          try: return date(año, m_num, d)
+          except: pass
+        try: return pd.to_datetime(val, errors="coerce").date()
+        except: return pd.NaT
+      return serie.apply(extract_date)
 
-festivos_mx = holidays.Mexico(years=año_sel)
-num_dias = calendar.monthrange(año_sel, mes_sel)[1]
-df_cal = pd.DataFrame({"Fecha": [date(año_sel, mes_sel, d) for d in range(1, num_dias + 1)]})
-df_cal["Día_Semana"] = pd.to_datetime(df_cal["Fecha"]).dt.dayofweek
-df_cal["Es_Festivo"] = pd.to_datetime(df_cal["Fecha"]).apply(lambda x: x in festivos_mx)
-df_cal = df_cal[~((df_cal["Día_Semana"] == 6) | (df_cal["Es_Festivo"]))].copy()
+    festivos_mx = holidays.Mexico(years=año_sel)
+    num_dias = calendar.monthrange(año_sel, mes_sel)[1]
+    df_cal = pd.DataFrame({"Fecha": [date(año_sel, mes_sel, d) for d in range(1, num_dias + 1)]})
+    df_cal["Día_Semana"] = pd.to_datetime(df_cal["Fecha"]).dt.dayofweek
+    df_cal["Es_Festivo"] = pd.to_datetime(df_cal["Fecha"]).apply(lambda x: x in festivos_mx)
+    df_cal = df_cal[~((df_cal["Día_Semana"] == 6) | (df_cal["Es_Festivo"]))].copy()
 
-dias_nombres_map = {0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves", 4: "Viernes", 5: "Sábado"}
-df_cal["Nombre_Día"] = df_cal["Día_Semana"].map(dias_nombres_map)
-df_cal["Día_Hábil"] = [f"DH {i}" for i in range(1, len(df_cal) + 1)]
+    dias_nombres_map = {0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves", 4: "Viernes", 5: "Sábado"}
+    df_cal["Nombre_Día"] = df_cal["Día_Semana"].map(dias_nombres_map)
+    df_cal["Día_Hábil"] = [f"DH {i}" for i in range(1, len(df_cal) + 1)]
 
-dias_semana_sel = st.sidebar.multiselect("Día de la Semana", options=list(dias_nombres_map.values()), default=[])
-if dias_semana_sel:
-    df_cal = df_cal[df_cal["Nombre_Día"].isin(dias_semana_sel)]
+    dias_semana_sel = st.sidebar.multiselect("Día de la Semana", options=list(dias_nombres_map.values()), default=[])
+    if dias_semana_sel:
+      df_cal = df_cal[df_cal["Nombre_Día"].isin(dias_semana_sel)]
 
-fechas_mes_disp = sorted(df_cal["Fecha"].unique())
-fechas_sel = st.sidebar.multiselect("Fechas Específicas", options=fechas_mes_disp, format_func=lambda x: x.strftime("%d-%b-%Y"))
+    fechas_mes_disp = sorted(df_cal["Fecha"].unique())
+    fechas_sel = st.sidebar.multiselect("Fechas Específicas", options=fechas_mes_disp, format_func=lambda x: x.strftime("%d-%b-%Y"))
+    if fechas_sel:
+      df_cal = df_cal[df_cal["Fecha"].isin(fechas_sel)]
+
     if not df_cal.empty:
       min_f, max_f = df_cal["Fecha"].min(), df_cal["Fecha"].max()
       rango_f = st.sidebar.date_input("Rango de Fechas", value=(min_f, max_f), min_value=min_f, max_value=max_f)
