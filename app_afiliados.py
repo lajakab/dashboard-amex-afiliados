@@ -339,22 +339,62 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
 
-    def parse_fecha_sucia(serie, año):
-      def extract_date(val):
-        if pd.isna(val) or val == "" or val == "nan": return pd.NaT
+   def parse_fecha_sucia(serie, año):
+    def extract_date(val):
+        if pd.isna(val) or val == "" or val == "nan":
+            return pd.NaT
+
+        # 1. Si ya es date, datetime o Timestamp (común al leer Parquet)
+        if isinstance(val, (date, pd.Timestamp, datetime)):
+            return pd.to_datetime(val).date()
+
         val_str = str(val).strip().lower()
+
+        # 2. Formato ISO YYYY-MM-DD
         if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-          try: return pd.to_datetime(val_str[:10]).date()
-          except: pass
-        m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
+            try:
+                return pd.to_datetime(val_str[:10]).date()
+            except:
+                pass
+
+        # 3. Diccionario Bilingüe Español / Inglés
+        m_num_map = {
+            "ene": 1, "jan": 1,
+            "feb": 2,
+            "mar": 3,
+            "abr": 4, "apr": 4,
+            "may": 5,
+            "jun": 6,
+            "jul": 7,
+            "ago": 8, "aug": 8,
+            "sep": 9, "set": 9,
+            "oct": 10,
+            "nov": 11,
+            "dic": 12, "dec": 12
+        }
+
+        # 4. Expresión regular para D-MES o DD-MES (ej: 1-dic, 01-dec, 15/dic/2026)
+        m = re.search(r"(\d{1,2})[-/]([a-z]{3})", val_str)
         if m:
-          d, mes_str = int(m.group(1)), m.group(2)
-          m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
-          try: return date(año, m_num, d)
-          except: pass
-        try: return pd.to_datetime(val, errors="coerce").date()
-        except: return pd.NaT
-      return serie.apply(extract_date)
+            d = int(m.group(1))
+            mes_str = m.group(2)
+            if mes_str in m_num_map:
+                try:
+                    return date(año, m_num_map[mes_str], d)
+                except:
+                    pass
+
+        # 5. Fallback con pd.to_datetime
+        try:
+            dt = pd.to_datetime(val, errors="coerce")
+            if pd.notna(dt):
+                return dt.date()
+        except:
+            pass
+
+        return pd.NaT
+
+    return serie.apply(extract_date)
 
     festivos_mx = holidays.Mexico(years=año_sel)
     num_dias = calendar.monthrange(año_sel, mes_sel)[1]
