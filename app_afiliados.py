@@ -402,7 +402,7 @@ def parse_fecha_sucia(serie, año):
       df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
       df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
 
-  if not df_ppto.empty:
+ if not df_ppto.empty:
     # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
     col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
     col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
