@@ -5357,22 +5357,83 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     else:
       meta_dia_por_sup[s] = 0.0
 
-  # -------------------------------------------------------------------------
+# -------------------------------------------------------------------------
   # 8.2 TABLA 1: RESUMEN GENERAL DEL DÍA POR SUPERVISOR
   # -------------------------------------------------------------------------
   st.subheader("🧑‍💼 Resumen General del Día por Supervisor")
 
-  rows_sup_gen = []
-  for sup in supervisores_tabla:
-    sup_clean_key = sup.strip().upper()
-    if sup == "GENERAL":
-      sub_sup = df_vta_dia_rt.copy()
-    else:
-      sub_sup = (
-          df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == sup_clean_key]
-          if not df_vta_dia_rt.empty
-          else pd.DataFrame()
+  def _norm_sup_str(val):
+    s = str(val).strip().upper()
+    for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
+      s = s.replace(orig, dest)
+    return " ".join(s.split())
+
+  # Obtener Programados y Asistencias desde Malla Día (igual a Control Directo Malla Día por Supervisor2)
+  df_asig_sup = pd.DataFrame(columns=["Supervisor", "Programados", "Asistencias"])
+  if not df_malla_dia_rt.empty and "SUPERVISOR2_CLEAN" in df_malla_dia_rt.columns:
+    df_malla_valid_sup = df_malla_dia_rt[
+        ~df_malla_dia_rt["SUPERVISOR2_CLEAN"].str.upper().isin(
+            ["SIN SUPERVISOR", "NAN", "NONE", "-", "0", ""]
+        )
+    ].copy()
+
+    if not df_malla_valid_sup.empty:
+      df_asig_sup = (
+          df_malla_valid_sup.groupby("SUPERVISOR2_CLEAN", as_index=False)
+          .agg(
+              Programados=("IS_PROG", "sum"),
+              Asistencias=("IS_LOG", "sum"),
+          )
+          .rename(columns={"SUPERVISOR2_CLEAN": "Supervisor"})
       )
+      # Dejar únicamente los supervisores que tengan asignación en el día
+      df_asig_sup = df_asig_sup[
+          (df_asig_sup["Programados"] > 0) | (df_asig_sup["Asistencias"] > 0)
+      ].sort_values(by="Supervisor").reset_index(drop=True)
+
+  # Respaldo en caso de seleccionar una fecha sin registros en Malla Día
+  if df_asig_sup.empty:
+    rows_fb = []
+    for sup in supervisores_tabla:
+      if sup.strip().upper() in ["SIN SUPERVISOR", "GENERAL", "NAN", "NONE", "-"]:
+        continue
+      p_fb = int(prog_por_sup.get(sup, 0))
+      a_fb = int(asist_por_sup.get(sup, 0))
+      if p_fb > 0 or a_fb > 0:
+        rows_fb.append({"Supervisor": sup, "Programados": p_fb, "Asistencias": a_fb})
+    df_asig_sup = pd.DataFrame(rows_fb)
+
+  tot_prog_asig = int(df_asig_sup["Programados"].sum()) if not df_asig_sup.empty else 0
+  tot_asist_asig = int(df_asig_sup["Asistencias"].sum()) if not df_asig_sup.empty else 0
+
+  # Mapa de normalización para cruzar Supervisor2 de Malla Día con Supervisor de Ventas
+  vta_sups_norm_map = {}
+  if not df_vta_dia_rt.empty and "SUP_CLEAN" in df_vta_dia_rt.columns:
+    for s_vta in df_vta_dia_rt["SUP_CLEAN"].dropna().unique():
+      vta_sups_norm_map[_norm_sup_str(s_vta)] = s_vta
+
+  rows_sup_gen = []
+  for _, r_sup in df_asig_sup.iterrows():
+    sup = str(r_sup["Supervisor"]).strip()
+    prog_sup_d = int(r_sup["Programados"])
+    asist_sup_d = int(r_sup["Asistencias"])
+
+    sup_norm = _norm_sup_str(sup)
+    matched_vta_key = vta_sups_norm_map.get(sup_norm)
+
+    if matched_vta_key is None and vta_sups_norm_map:
+      llave_token = obtener_llave_supervisor(sup, list(vta_sups_norm_map.values()))
+      if llave_token != "SIN SUPERVISOR":
+        matched_vta_key = llave_token
+
+    if not df_vta_dia_rt.empty and matched_vta_key is not None:
+      sub_sup = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == matched_vta_key]
+    elif not df_vta_dia_rt.empty:
+      sub_sup = df_vta_dia_rt[
+          df_vta_dia_rt["SUP_CLEAN"].apply(_norm_sup_str) == sup_norm
+      ]
+    else:
+      sub_sup = pd.DataFrame()
 
     tram_g = float(len(sub_sup))
     if not sub_sup.empty:
@@ -5383,9 +5444,12 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     else:
       le_g = no_cap_g = no_cond_g = otros_g = 0.0
 
-    meta_sup_d = meta_dia_por_sup.get(sup, 0.0)
-    prog_sup_d = prog_por_sup.get(sup, 0)
-    asist_sup_d = asist_por_sup.get(sup, 0)
+    if tot_asist_asig > 0 and asist_sup_d > 0:
+      meta_sup_d = (asist_sup_d / tot_asist_asig) * rt_meta_dia_le
+    elif tot_prog_asig > 0 and prog_sup_d > 0:
+      meta_sup_d = (prog_sup_d / tot_prog_asig) * rt_meta_dia_le
+    else:
+      meta_sup_d = 0.0
 
     pct_le_g = (le_g / tram_g) if tram_g > 0 else 0.0
     pct_cumpl_g = (le_g / meta_sup_d) if meta_sup_d > 0 else 0.0
@@ -5409,41 +5473,28 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   df_sup_gen = pd.DataFrame(rows_sup_gen)
 
   if not df_sup_gen.empty:
-    tot_tram_real = float(len(df_vta_dia_rt)) if not df_vta_dia_rt.empty else 0.0
-    tot_le_real = (
-        float((df_vta_dia_rt["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
-        if not df_vta_dia_rt.empty
-        else 0.0
-    )
-    tot_nocap_real = (
-        float((df_vta_dia_rt["ESTADO_CAT"] == "NO CAPTURADO").sum())
-        if not df_vta_dia_rt.empty
-        else 0.0
-    )
-    tot_nocond_real = (
-        float((df_vta_dia_rt["ESTADO_CAT"] == "NO CONDICIONES").sum())
-        if not df_vta_dia_rt.empty
-        else 0.0
-    )
-    tot_otros_real = (
-        float((df_vta_dia_rt["ESTADO_CAT"] == "OTROS").sum())
-        if not df_vta_dia_rt.empty
-        else 0.0
-    )
+    tot_prog_g = int(df_sup_gen["Asesores Programados"].sum())
+    tot_asist_g = int(df_sup_gen["Asesores Asisten"].sum())
+    tot_meta_g = float(df_sup_gen["Meta Día LE"].sum())
+    tot_tram_g = float(df_sup_gen["Trámites"].sum())
+    tot_le_g = float(df_sup_gen["LE"].sum())
+    tot_nocap_g = float(df_sup_gen["No Cap"].sum())
+    tot_nocond_g = float(df_sup_gen["No Cond"].sum())
+    tot_otros_g = float(df_sup_gen["Otros"].sum())
 
     tot_sup_g = {
         "Supervisor": "TOTAL GENERAL",
-        "Asesores Programados": calc_prog,
-        "Asesores Asisten": calc_asisten,
-        "Meta Día LE": rt_meta_dia_le,
-        "Trámites": tot_tram_real,
-        "LE": tot_le_real,
-        "No Cap": tot_nocap_real,
-        "No Cond": tot_nocond_real,
-        "Otros": tot_otros_real,
-        "% LE": (tot_le_real / tot_tram_real) if tot_tram_real > 0 else 0.0,
-        "% Cumpl Día": (tot_le_real / rt_meta_dia_le) if rt_meta_dia_le > 0 else 0.0,
-        "SPH": (tot_le_real / calc_asisten) if calc_asisten > 0 else 0.0,
+        "Asesores Programados": tot_prog_g,
+        "Asesores Asisten": tot_asist_g,
+        "Meta Día LE": tot_meta_g,
+        "Trámites": tot_tram_g,
+        "LE": tot_le_g,
+        "No Cap": tot_nocap_g,
+        "No Cond": tot_nocond_g,
+        "Otros": tot_otros_g,
+        "% LE": (tot_le_g / tot_tram_g) if tot_tram_g > 0 else 0.0,
+        "% Cumpl Día": (tot_le_g / tot_meta_g) if tot_meta_g > 0 else 0.0,
+        "SPH": (tot_le_g / tot_asist_g) if tot_asist_g > 0 else 0.0,
     }
 
     df_sup_gen_full = pd.concat(
@@ -5501,9 +5552,8 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
     )
 
     st.dataframe(styler_sup_gen, use_container_width=True, hide_index=True)
-
-  st.divider()
-
+  else:
+    st.info("No hay supervisores con asignación en Malla Día para la fecha seleccionada.")
   # -------------------------------------------------------------------------
   # 8.3 TABLA 2: RESUMEN REAL TIME POR HORA Y SUPERVISOR (SIN AJUSTES)
   # -------------------------------------------------------------------------
