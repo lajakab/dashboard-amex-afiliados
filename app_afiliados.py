@@ -4752,17 +4752,32 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
         "Yeferson yonaiker faraco ron",
     ]
 
-  # -------------------------------------------------------------------------
+# -------------------------------------------------------------------------
   # 1. FILTROS Y CONTROLES MANUALES EN LA BARRA LATERAL IZQUIERDA
   # -------------------------------------------------------------------------
   st.sidebar.header("⏱️ Control Manual Real Time")
 
-  rt_meta_dia_le = st.sidebar.number_input(
-      "Meta día LE", min_value=0, value=200, step=10, key="rt_meta_dia_le"
+  usar_meta_ppto = st.sidebar.checkbox(
+      "Sincronizar Meta día LE con Seg Ppto", value=True, key="rt_sync_meta_ppto"
+  )
+  rt_meta_dia_manual = st.sidebar.number_input(
+      "Meta día LE (Manual / Respaldo)",
+      min_value=0,
+      value=240,
+      step=10,
+      key="rt_meta_dia_le_manual",
   )
   rt_meta_le_asesor = st.sidebar.number_input(
       "Meta LE del día Asesor",
-      min_value=0.0, value=4.10, step=0.10, format="%.2f", key="rt_meta_le_asesor"
+      min_value=0.0,
+      value=4.0,
+      step=0.10,
+      format="%.2f",
+      key="rt_meta_le_asesor",
+  )
+
+  usar_malla_auto = st.sidebar.checkbox(
+      "Sincronizar Asistencia con Malla Día", value=True, key="rt_sync_malla_auto"
   )
 
   usar_malla_auto = st.sidebar.checkbox(
@@ -5033,11 +5048,27 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   # -------------------------------------------------------------------------
   st.subheader("📊 Métricas de Cumplimiento Real Time")
 
-  # Leads Efectivos del Día idéntico a columna LE del Módulo 1
-  le_real_dia = (
-      float((df_vta_dia_rt["ESTADO"] == "LEAD EFECTIVO").sum())
-      if not df_vta_dia_rt.empty
-      else 0.0
+with col_kr1:
+    badg_le = (
+        "kpi-badge-danger"
+        if pct_cumpl_dia < 80.0
+        else ("kpi-badge-warning" if pct_cumpl_dia < 100.0 else "kpi-badge-success")
+    )
+    meta_dia_fmt = (
+        f"{int(round(rt_meta_dia_le)):,}"
+        if abs(rt_meta_dia_le - round(rt_meta_dia_le)) < 0.01
+        else f"{rt_meta_dia_le:,.1f}"
+    )
+    st.markdown(
+        f"""<div class="kpi-card">
+            <div class="kpi-title">Leads Efectivos del Día</div>
+            <div class="kpi-value">{int(le_real_dia):,}</div>
+            <div class="kpi-subtext">Meta Día ({fuente_meta_le_label}): <b>{meta_dia_fmt}</b></div>
+            <div class="kpi-subtext">Cumplimiento Día: <span class="{badg_le}">{pct_cumpl_dia:.1f}%</span></div>
+            {render_pila_bar(pct_cumpl_dia / 100.0)}
+        </div>""",
+        unsafe_allow_html=True,
+    )
   )
   tramites_real_dia = (
       float(len(df_vta_dia_rt)) if not df_vta_dia_rt.empty else 0.0
