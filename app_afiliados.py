@@ -5069,7 +5069,7 @@ with col_kr1:
         </div>""",
         unsafe_allow_html=True,
     )
-  )
+  
   tramites_real_dia = (
       float(len(df_vta_dia_rt)) if not df_vta_dia_rt.empty else 0.0
   )
