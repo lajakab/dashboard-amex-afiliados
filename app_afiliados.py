@@ -328,7 +328,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     mes_sel_nombre = (st.sidebar.selectbox("Mes", mes_formateado, index=len(mes_formateado) - 1) if mes_formateado else "Noviembre")
     mes_sel = list(nombres_meses.keys())[list(nombres_meses.values()).index(mes_sel_nombre)]
 
-    agentes_contratados_ref = 71 if mes_sel == 11 else (74 if mes_sel == 10 else 71)
+    agentes_contratados_ref = 63 if mes_sel == 11 else (74 if mes_sel == 10 else 63)
     agentes_contratados_input = st.sidebar.number_input("Agentes Contratados (Base)", min_value=1, max_value=200, value=agentes_contratados_ref)
     ausentismo_teorico_input = (st.sidebar.number_input("% Ausentismo Esperado (Contratados)", min_value=0.0, max_value=30.0, value=4.0, step=0.5) / 100.0)
 
