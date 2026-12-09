@@ -5362,17 +5362,29 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   # -------------------------------------------------------------------------
   st.subheader("🧑‍💼 Resumen General del Día por Supervisor")
 
-  def _norm_sup_str(val):
+  def _norm_txt_sup(val):
     s = str(val).strip().upper()
     for orig, dest in [("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U"), ("Ñ", "N")]:
       s = s.replace(orig, dest)
     return " ".join(s.split())
 
-  # Obtener Programados y Asistencias desde Malla Día (igual a Control Directo Malla Día por Supervisor2)
+  # 1. Tomar Programados y Asistencias de Malla Día igual que en Control Directo Malla Día por Supervisor2
   df_asig_sup = pd.DataFrame(columns=["Supervisor", "Programados", "Asistencias"])
-  if not df_malla_dia_rt.empty and "SUPERVISOR2_CLEAN" in df_malla_dia_rt.columns:
-    df_malla_valid_sup = df_malla_dia_rt[
-        ~df_malla_dia_rt["SUPERVISOR2_CLEAN"].str.upper().isin(
+  df_malla_para_sup = df_malla_dia_rt.copy()
+
+  # Si el filtro superior no tiene malla para esa fecha, usar la fecha seleccionada en Control Directo Malla Día
+  if df_malla_para_sup.empty and not df_malla_rt.empty and "FECHA_MALLA_N" in df_malla_rt.columns:
+    op_malla_indep = st.session_state.get("rt_malla_fecha_sup2_indep")
+    if op_malla_indep:
+      try:
+        f_indep = datetime.strptime(str(op_malla_indep)[:10], "%Y-%m-%d").date()
+        df_malla_para_sup = df_malla_rt[df_malla_rt["FECHA_MALLA_N"] == f_indep].copy()
+      except Exception:
+        pass
+
+  if not df_malla_para_sup.empty and "SUPERVISOR2_CLEAN" in df_malla_para_sup.columns:
+    df_malla_valid_sup = df_malla_para_sup[
+        ~df_malla_para_sup["SUPERVISOR2_CLEAN"].str.upper().isin(
             ["SIN SUPERVISOR", "NAN", "NONE", "-", "0", ""]
         )
     ].copy()
@@ -5386,93 +5398,108 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
           )
           .rename(columns={"SUPERVISOR2_CLEAN": "Supervisor"})
       )
-      # Dejar únicamente los supervisores que tengan asignación en el día
+      # Dejar únicamente los supervisores con asignación
       df_asig_sup = df_asig_sup[
           (df_asig_sup["Programados"] > 0) | (df_asig_sup["Asistencias"] > 0)
       ].sort_values(by="Supervisor").reset_index(drop=True)
 
-  # Respaldo en caso de seleccionar una fecha sin registros en Malla Día
-  if df_asig_sup.empty:
-    rows_fb = []
-    for sup in supervisores_tabla:
-      if sup.strip().upper() in ["SIN SUPERVISOR", "GENERAL", "NAN", "NONE", "-"]:
-        continue
-      p_fb = int(prog_por_sup.get(sup, 0))
-      a_fb = int(asist_por_sup.get(sup, 0))
-      if p_fb > 0 or a_fb > 0:
-        rows_fb.append({"Supervisor": sup, "Programados": p_fb, "Asistencias": a_fb})
-    df_asig_sup = pd.DataFrame(rows_fb)
+  if not df_asig_sup.empty:
+    tot_prog_asig = int(df_asig_sup["Programados"].sum())
+    tot_asist_asig = int(df_asig_sup["Asistencias"].sum())
+    lista_sups_asignados = df_asig_sup["Supervisor"].tolist()
 
-  tot_prog_asig = int(df_asig_sup["Programados"].sum()) if not df_asig_sup.empty else 0
-  tot_asist_asig = int(df_asig_sup["Asistencias"].sum()) if not df_asig_sup.empty else 0
+    # 2. Construir mapa Agente -> Supervisor2 desde Malla Día para rescatar trámites que vengan como SIN SUPERVISOR en Ventas
+    map_agt_to_sup2 = {}
+    if "AGENTE_MALLA_CLEAN" in df_malla_valid_sup.columns:
+      for _, r_m in df_malla_valid_sup.iterrows():
+        agt_m = _norm_txt_sup(r_m["AGENTE_MALLA_CLEAN"])
+        sup_m = str(r_m["SUPERVISOR2_CLEAN"]).strip()
+        if agt_m and agt_m not in ["NAN", "NONE", "-", "0"]:
+          map_agt_to_sup2[agt_m] = sup_m
 
-  # Mapa de normalización para cruzar Supervisor2 de Malla Día con Supervisor de Ventas
-  vta_sups_norm_map = {}
-  if not df_vta_dia_rt.empty and "SUP_CLEAN" in df_vta_dia_rt.columns:
-    for s_vta in df_vta_dia_rt["SUP_CLEAN"].dropna().unique():
-      vta_sups_norm_map[_norm_sup_str(s_vta)] = s_vta
+    def _resolver_supervisor_fila_vta(row_v):
+      # Prioridad 1: cruce directo por nombre de Agente contra Malla Día (Supervisor2)
+      agt_v = _norm_txt_sup(row_v.get("agente", ""))
+      if agt_v in map_agt_to_sup2:
+        return map_agt_to_sup2[agt_v]
+      if agt_v and map_agt_to_sup2:
+        tokens_a = set(w for w in agt_v.split() if len(w) > 1)
+        if len(tokens_a) >= 2:
+          best_s = None
+          best_c = 0
+          for agt_k, sup_v in map_agt_to_sup2.items():
+            c_tok = len(tokens_a.intersection(set(w for w in agt_k.split() if len(w) > 1)))
+            if c_tok > best_c and c_tok >= 2:
+              best_c = c_tok
+              best_s = sup_v
+          if best_s:
+            return best_s
 
-  rows_sup_gen = []
-  for _, r_sup in df_asig_sup.iterrows():
-    sup = str(r_sup["Supervisor"]).strip()
-    prog_sup_d = int(r_sup["Programados"])
-    asist_sup_d = int(r_sup["Asistencias"])
+      # Prioridad 2: cruce por columna Supervisor de Ventas contra Supervisores asignados en Malla Día
+      sup_v_raw = str(row_v.get("Supervisor", "")).strip()
+      sup_v_norm = _norm_txt_sup(sup_v_raw)
+      for s_asig in lista_sups_asignados:
+        if _norm_txt_sup(s_asig) == sup_v_norm:
+          return s_asig
+      llave_tok = obtener_llave_supervisor(sup_v_raw, lista_sups_asignados)
+      if llave_tok != "SIN SUPERVISOR":
+        return llave_tok
 
-    sup_norm = _norm_sup_str(sup)
-    matched_vta_key = vta_sups_norm_map.get(sup_norm)
+      return "NO_ASIGNADO"
 
-    if matched_vta_key is None and vta_sups_norm_map:
-      llave_token = obtener_llave_supervisor(sup, list(vta_sups_norm_map.values()))
-      if llave_token != "SIN SUPERVISOR":
-        matched_vta_key = llave_token
+    df_vta_sup_eval = df_vta_dia_rt.copy()
+    if not df_vta_sup_eval.empty:
+      df_vta_sup_eval["SUP_ASIG_MALLA"] = df_vta_sup_eval.apply(_resolver_supervisor_fila_vta, axis=1)
 
-    if not df_vta_dia_rt.empty and matched_vta_key is not None:
-      sub_sup = df_vta_dia_rt[df_vta_dia_rt["SUP_CLEAN"] == matched_vta_key]
-    elif not df_vta_dia_rt.empty:
-      sub_sup = df_vta_dia_rt[
-          df_vta_dia_rt["SUP_CLEAN"].apply(_norm_sup_str) == sup_norm
-      ]
-    else:
-      sub_sup = pd.DataFrame()
+    rows_sup_gen = []
+    for _, r_sup in df_asig_sup.iterrows():
+      sup = str(r_sup["Supervisor"]).strip()
+      prog_sup_d = int(r_sup["Programados"])
+      asist_sup_d = int(r_sup["Asistencias"])
 
-    tram_g = float(len(sub_sup))
-    if not sub_sup.empty:
-      le_g = float((sub_sup["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
-      no_cap_g = float((sub_sup["ESTADO_CAT"] == "NO CAPTURADO").sum())
-      no_cond_g = float((sub_sup["ESTADO_CAT"] == "NO CONDICIONES").sum())
-      otros_g = float((sub_sup["ESTADO_CAT"] == "OTROS").sum())
-    else:
-      le_g = no_cap_g = no_cond_g = otros_g = 0.0
+      sub_sup = (
+          df_vta_sup_eval[df_vta_sup_eval["SUP_ASIG_MALLA"] == sup]
+          if not df_vta_sup_eval.empty
+          else pd.DataFrame()
+      )
 
-    if tot_asist_asig > 0 and asist_sup_d > 0:
-      meta_sup_d = (asist_sup_d / tot_asist_asig) * rt_meta_dia_le
-    elif tot_prog_asig > 0 and prog_sup_d > 0:
-      meta_sup_d = (prog_sup_d / tot_prog_asig) * rt_meta_dia_le
-    else:
-      meta_sup_d = 0.0
+      tram_g = float(len(sub_sup))
+      if not sub_sup.empty:
+        le_g = float((sub_sup["ESTADO_CAT"] == "LEAD EFECTIVO").sum())
+        no_cap_g = float((sub_sup["ESTADO_CAT"] == "NO CAPTURADO").sum())
+        no_cond_g = float((sub_sup["ESTADO_CAT"] == "NO CONDICIONES").sum())
+        otros_g = float((sub_sup["ESTADO_CAT"] == "OTROS").sum())
+      else:
+        le_g = no_cap_g = no_cond_g = otros_g = 0.0
 
-    pct_le_g = (le_g / tram_g) if tram_g > 0 else 0.0
-    pct_cumpl_g = (le_g / meta_sup_d) if meta_sup_d > 0 else 0.0
-    sph_g = (le_g / asist_sup_d) if asist_sup_d > 0 else 0.0
+      if tot_asist_asig > 0 and asist_sup_d > 0:
+        meta_sup_d = (asist_sup_d / tot_asist_asig) * rt_meta_dia_le
+      elif tot_prog_asig > 0 and prog_sup_d > 0:
+        meta_sup_d = (prog_sup_d / tot_prog_asig) * rt_meta_dia_le
+      else:
+        meta_sup_d = 0.0
 
-    rows_sup_gen.append({
-        "Supervisor": sup,
-        "Asesores Programados": prog_sup_d,
-        "Asesores Asisten": asist_sup_d,
-        "Meta Día LE": meta_sup_d,
-        "Trámites": tram_g,
-        "LE": le_g,
-        "No Cap": no_cap_g,
-        "No Cond": no_cond_g,
-        "Otros": otros_g,
-        "% LE": pct_le_g,
-        "% Cumpl Día": pct_cumpl_g,
-        "SPH": sph_g,
-    })
+      pct_le_g = (le_g / tram_g) if tram_g > 0 else 0.0
+      pct_cumpl_g = (le_g / meta_sup_d) if meta_sup_d > 0 else 0.0
+      sph_g = (le_g / asist_sup_d) if asist_sup_d > 0 else 0.0
 
-  df_sup_gen = pd.DataFrame(rows_sup_gen)
+      rows_sup_gen.append({
+          "Supervisor": sup,
+          "Asesores Programados": prog_sup_d,
+          "Asesores Asisten": asist_sup_d,
+          "Meta Día LE": meta_sup_d,
+          "Trámites": tram_g,
+          "LE": le_g,
+          "No Cap": no_cap_g,
+          "No Cond": no_cond_g,
+          "Otros": otros_g,
+          "% LE": pct_le_g,
+          "% Cumpl Día": pct_cumpl_g,
+          "SPH": sph_g,
+      })
 
-  if not df_sup_gen.empty:
+    df_sup_gen = pd.DataFrame(rows_sup_gen)
+
     tot_prog_g = int(df_sup_gen["Asesores Programados"].sum())
     tot_asist_g = int(df_sup_gen["Asesores Asisten"].sum())
     tot_meta_g = float(df_sup_gen["Meta Día LE"].sum())
