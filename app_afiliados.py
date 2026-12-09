@@ -4758,11 +4758,11 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   st.sidebar.header("⏱️ Control Manual Real Time")
 
   rt_meta_dia_le = st.sidebar.number_input(
-      "Meta día LE", min_value=0, value=200, step=10, key="rt_meta_dia_le"
+      "Meta día LE", min_value=0, value=242, step=10, key="rt_meta_dia_le"
   )
   rt_meta_le_asesor = st.sidebar.number_input(
       "Meta LE del día Asesor",
-      min_value=0.0, value=4.10, step=0.10, format="%.2f", key="rt_meta_le_asesor"
+      min_value=0.0, value=4.0, step=0.10, format="%.2f", key="rt_meta_le_asesor"
   )
 
   usar_malla_auto = st.sidebar.checkbox(
@@ -4794,7 +4794,7 @@ elif "6." in opcion_hoja or "Real Time" in opcion_hoja:
   )
 
   rt_sph_esperado = st.sidebar.number_input(
-      "SPH Esperado", min_value=0.0, value=0.63, step=0.05, format="%.2f", key="rt_sph_esperado"
+      "SPH Esperado", min_value=0.0, value=4.0, step=0.05, format="%.2f", key="rt_sph_esperado"
   )
 
   # -------------------------------------------------------------------------
