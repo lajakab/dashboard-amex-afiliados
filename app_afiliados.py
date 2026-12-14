@@ -4663,324 +4663,191 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         )
         fig_bar.update_traces(textposition='outside')
         st.plotly_chart(fig_bar, use_container_width=True)
-# ---------------------------------------------------------------------
-    # 11. TABLA FINAL: DESGLOSE MENSUAL POR ASESOR Y SUPERVISOR CON RESUMEN
-    # ---------------------------------------------------------------------
+# 13. DESGLOSE MENSUAL POR ASESOR Y SUPERVISOR (DETALLE + RESUMEN)
     st.divider()
-    st.subheader("3. Desglose Mensual por Asesor y Supervisor (Detalle + Resumen)")
+    st.markdown("<h3 class='header-section'>🗓️ Desglose Mensual por Asesor y Supervisor (Detalle + Resumen)</h3>", unsafe_allow_html=True)
     st.caption(
-        "Muestra mes a mes el detalle operativo y de conversión de cada asesor con su fila de resumen. "
-        "Filtra por asesor para inspeccionar su evolución mensual."
+        "Detalle mes a mes de cada asesor según los filtros activos del Módulo 5, "
+        "con su fila de resumen por asesor y consolidado general al final."
     )
 
-    def _m5_t3_col(df, candidatos, fallback_contains=None):
-        if df is None or df.empty:
-            return None
-        mapa = {str(c).strip().lower(): c for c in df.columns}
-        for cand in candidatos:
-            k = str(cand).strip().lower()
-            if k in mapa:
-                return mapa[k]
-        if fallback_contains:
-            for c in df.columns:
-                cl = str(c).strip().lower()
-                if any(p in cl for p in fallback_contains):
-                    return c
-        return None
+    asesores_filtrados_set = set(resumen_display['Asesor'].astype(str).str.strip().unique())
 
-    def _m5_t3_mes_nombre(periodo_int):
-        meses = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        p = int(periodo_int)
-        return f"{meses.get(p % 100, str(p % 100))} {p // 100}"
+    df_m5_mensual_base = df_vta_m5[
+        df_vta_m5['_Mes_Clean'].isin(sel_meses_m5) &
+        (df_vta_m5['_Supervisor_Clean'].isin(sel_sup_m5) if sel_sup_m5 else True) &
+        (df_vta_m5['_Asesor_Clean'].astype(str).str.strip().isin(asesores_filtrados_set))
+    ].copy()
 
-    base_t3 = v5_filt.copy() if "v5_filt" in locals() and isinstance(v5_filt, pd.DataFrame) and not v5_filt.empty else df_ventas.copy()
+    if search_asesor.strip() != "":
+        df_m5_mensual_base = df_m5_mensual_base[
+            df_m5_mensual_base['_Asesor_Clean'].str.contains(search_asesor, case=False, na=False)
+        ]
 
-    col_t3_fecha = _m5_t3_col(base_t3, ["_f_vta", "F_VTA", "fecha venta", "fecha_venta", "fecha"], ["fecha", "f_vta"])
-    col_t3_fdec = _m5_t3_col(base_t3, ["_f_dec", "F_DEC_EFF", "fecha decision", "fecha decisión", "f_dec"], ["f_dec", "decision"])
-    col_t3_asesor = _m5_t3_col(base_t3, ["Asesor", "agente", "asesor", "nombre_asesor", "ejecutivo"], ["asesor", "agente"])
-    col_t3_sup = _m5_t3_col(base_t3, ["Supervisor", "supervisor", "supervisores"], ["supervis"])
-    col_t3_estado = _m5_t3_col(base_t3, ["_estado", "ESTADO", "estado lead", "status"], ["estado"])
-    col_t3_dec = _m5_t3_col(base_t3, ["_decision", "DECISION", "decisión", "decision final"], ["decision"])
-    col_t3_pts = _m5_t3_col(base_t3, ["PUNTOS", "PUNTOS_VTA", "PUNTO_VTA", "PTS", "PUNTO", "PUNTOS TARJETA"], ["punto", "pts"])
-    if not col_t3_pts and len(base_t3.columns) > 71:
-        col_t3_pts = base_t3.columns[71]
-
-    if base_t3.empty or not col_t3_fecha or not col_t3_asesor:
-        st.warning("⚠️ No hay datos suficientes para generar el desglose mensual por asesor.")
+    if df_m5_mensual_base.empty:
+        st.info("No hay registros mensuales para mostrar con los filtros seleccionados.")
     else:
-        t3_df = base_t3.copy()
-        t3_df["_fv"] = pd.to_datetime(t3_df[col_t3_fecha], errors="coerce")
-        t3_df = t3_df[t3_df["_fv"].notna()].copy()
-
-        if col_t3_fdec:
-            t3_df["_fd"] = pd.to_datetime(t3_df[col_t3_fdec], errors="coerce").fillna(t3_df["_fv"])
-        else:
-            t3_df["_fd"] = t3_df["_fv"]
-
-        t3_df["_per"] = t3_df["_fv"].dt.year.astype(int) * 100 + t3_df["_fv"].dt.month.astype(int)
-        t3_df["_per_dec"] = t3_df["_fd"].dt.year.astype(int) * 100 + t3_df["_fd"].dt.month.astype(int)
-
-        t3_df["_asesor_limpio"] = t3_df[col_t3_asesor].astype(str).str.strip()
-        t3_df = t3_df[
-            ~t3_df["_asesor_limpio"].str.upper().isin(["", "-", "NAN", "NONE", "SIN ASESOR"])
-        ].copy()
-        t3_df["_asesor_key"] = t3_df["_asesor_limpio"].str.upper()
-
-        if col_t3_sup:
-            t3_df["_sup_limpio"] = (
-                t3_df[col_t3_sup]
-                .astype(str)
-                .str.strip()
-                .replace({"": "Sin Supervisor", "nan": "Sin Supervisor", "NaN": "Sin Supervisor", "None": "Sin Supervisor"})
-            )
-        else:
-            t3_df["_sup_limpio"] = "Sin Supervisor"
-
-        t3_df["_est_u"] = (
-            t3_df[col_t3_estado].astype(str).str.strip().str.upper()
-            if col_t3_estado else ""
-        )
-        t3_df["_dec_u"] = (
-            t3_df[col_t3_dec].astype(str).str.strip().str.upper()
-            if col_t3_dec else ""
-        )
-        t3_df["_bx_empty_u"] = (
-            t3_df["_bx_empty"].fillna(True)
-            if "_bx_empty" in t3_df.columns
-            else t3_df["_dec_u"].isin(["", "-", "NAN", "NONE"])
+        resumen_mensual = df_m5_mensual_base.groupby(['_Asesor_Clean', '_Mes_Clean'], as_index=False).agg(
+            Supervisor=('_Supervisor_Clean', 'last'),
+            Total_LE=('Is_LE', 'sum'),
+            Total_AP=('Is_AP', 'sum'),
+            Eval=('Is_Eval', 'sum'),
+            No_Evaluado=('Is_No_Eval', 'sum'),
+            Decl=('Is_Decl', 'sum'),
+            Canc=('Is_Canc', 'sum'),
+            Pend=('Is_Pend', 'sum'),
+            Total_Puntos=('Puntos_Llave_Num', 'sum')
         )
 
-        # Filtrar por búsqueda de asesor si existe el campo en pantalla
-        filtro_txt_t3 = ""
-        for k_busq in ["m5_search_agt", "busqueda_asesor"]:
-            if k_busq in st.session_state and str(st.session_state[k_busq]).strip():
-                filtro_txt_t3 = str(st.session_state[k_busq]).strip().upper()
-                break
-        if not filtro_txt_t3 and "busqueda_asesor" in locals() and str(busqueda_asesor).strip():
-            filtro_txt_t3 = str(busqueda_asesor).strip().upper()
+        resumen_mensual['%_Eval'] = np.where(
+            resumen_mensual['Total_LE'] > 0,
+            (resumen_mensual['Eval'] / resumen_mensual['Total_LE'] * 100),
+            0.0
+        ).round(2)
+        resumen_mensual['%_No_Evaluado'] = np.where(
+            resumen_mensual['Total_LE'] > 0,
+            (resumen_mensual['No_Evaluado'] / resumen_mensual['Total_LE'] * 100),
+            0.0
+        ).round(2)
+        resumen_mensual['%_Decl'] = np.where(
+            resumen_mensual['Total_LE'] > 0,
+            (resumen_mensual['Decl'] / resumen_mensual['Total_LE'] * 100),
+            0.0
+        ).round(2)
+        resumen_mensual['%_Canc'] = np.where(
+            resumen_mensual['Total_LE'] > 0,
+            (resumen_mensual['Canc'] / resumen_mensual['Total_LE'] * 100),
+            0.0
+        ).round(2)
+        resumen_mensual['%_AP_LE'] = np.where(
+            resumen_mensual['Total_LE'] > 0,
+            (resumen_mensual['Total_AP'] / resumen_mensual['Total_LE'] * 100),
+            0.0
+        ).round(2)
 
-        if filtro_txt_t3:
-            t3_df = t3_df[t3_df["_asesor_limpio"].str.upper().str.contains(filtro_txt_t3, na=False)].copy()
+        resumen_mensual.rename(columns={
+            '_Asesor_Clean': 'Asesor',
+            '_Mes_Clean': 'Mes',
+            'Total_LE': 'Total LE',
+            'Total_AP': 'Total AP (Aprobadas)',
+            'No_Evaluado': 'No Evaluado',
+            'Total_Puntos': 'Total Puntos Llave'
+        }, inplace=True)
 
-        if t3_df.empty:
-            st.info("ℹ️ No se encontraron registros mensuales para el filtro aplicado.")
-        else:
-            # Cosechas aprobadas (ventas de meses anteriores aprobadas en el mes de decisión)
-            cosechas_df = t3_df[
-                (t3_df["_dec_u"] == "A") &
-                (t3_df["_per_dec"] > t3_df["_per"])
-            ].copy()
+        resumen_mensual['_sort_mes'] = resumen_mensual['Mes'].apply(get_sort_key)
+        resumen_mensual = resumen_mensual.sort_values(['Asesor', '_sort_mes']).reset_index(drop=True)
 
-            filas_t3 = []
-            for (per_val, agt_key), grp in t3_df.groupby(["_per", "_asesor_key"]):
-                nom_agt = grp["_asesor_limpio"].iloc[-1]
-                nom_sup = grp.sort_values("_fv")["_sup_limpio"].iloc[-1]
-                etiqueta_per = _m5_t3_mes_nombre(per_val)
+        cols_m5_mensual = [
+            'Mes', 'Asesor', 'Supervisor', 'Total LE', 'Total AP (Aprobadas)', 'Total Puntos Llave',
+            'Eval', '%_Eval', 'No Evaluado', '%_No_Evaluado', 'Decl', '%_Decl',
+            'Canc', '%_Canc', 'Pend', '%_AP_LE'
+        ]
 
-                tram_v = float(len(grp))
-                is_le = grp["_est_u"] == "LEAD EFECTIVO"
-                le_v = float(is_le.sum())
-                no_cap_v = float((grp["_est_u"] == "LEAD NO CAPTURADO").sum())
-                no_cond_v = float((grp["_est_u"] == "LEAD NO CONDICIONES").sum())
+        bloques_m5_mensual = []
+        for agt_nom, grp_agt in resumen_mensual.groupby('Asesor', sort=False):
+            n_m = max(1, len(grp_agt))
+            tot_le_a = grp_agt['Total LE'].sum()
+            tot_ap_a = grp_agt['Total AP (Aprobadas)'].sum()
+            tot_pts_a = grp_agt['Total Puntos Llave'].sum()
+            eval_a = grp_agt['Eval'].sum()
+            no_ev_a = grp_agt['No Evaluado'].sum()
+            decl_a = grp_agt['Decl'].sum()
+            canc_a = grp_agt['Canc'].sum()
+            pend_a = grp_agt['Pend'].sum()
 
-                dec_s = grp["_dec_u"]
-                eval_v = float((is_le & dec_s.isin(["A", "D", "P", "C"])).sum())
-                no_eval_v = float((is_le & (dec_s.isin(["", "-", "NAN", "NONE"]) | grp["_bx_empty_u"])).sum())
-                decl_v = float((is_le & (dec_s == "D")).sum())
-                canc_v = float((is_le & (dec_s == "C")).sum())
-                pend_v = float((is_le & (dec_s == "P")).sum())
-
-                ap_mes_mask = is_le & (dec_s == "A") & (grp["_per_dec"] == grp["_per"])
-                ap_mes_v = float(ap_mes_mask.sum())
-
-                grp_cos = cosechas_df[
-                    (cosechas_df["_asesor_key"] == agt_key) &
-                    (cosechas_df["_per_dec"] == per_val)
-                ]
-                ap_cos_v = float(len(grp_cos))
-                ap_tot_v = ap_mes_v + ap_cos_v
-
-                if col_t3_pts and col_t3_pts in grp.columns:
-                    pts_mes = pd.to_numeric(grp.loc[ap_mes_mask, col_t3_pts], errors="coerce").fillna(1.0).sum()
-                    pts_cos = pd.to_numeric(grp_cos[col_t3_pts], errors="coerce").fillna(1.0).sum() if not grp_cos.empty else 0.0
-                    pts_ap_v = float(pts_mes + pts_cos)
-                else:
-                    pts_ap_v = float(ap_tot_v)
-
-                filas_t3.append({
-                    "_per": int(per_val),
-                    "_agt_key": agt_key,
-                    "_tipo": "MES",
-                    "Mes": etiqueta_per,
-                    "Asesor": nom_agt,
-                    "Supervisor": nom_sup,
-                    "Trámites": tram_v,
-                    "LE": le_v,
-                    "% LE": (le_v / tram_v) if tram_v > 0 else 0.0,
-                    "No Cap": no_cap_v,
-                    "No Cond": no_cond_v,
-                    "Eval": eval_v,
-                    "% Eval": (eval_v / le_v) if le_v > 0 else 0.0,
-                    "No Evaluado": no_eval_v,
-                    "% No Evaluado": (no_eval_v / le_v) if le_v > 0 else 0.0,
-                    "Decl": decl_v,
-                    "% Decl": (decl_v / le_v) if le_v > 0 else 0.0,
-                    "Canc": canc_v,
-                    "% Canc": (canc_v / le_v) if le_v > 0 else 0.0,
-                    "Pend": pend_v,
-                    "% Pend": (pend_v / le_v) if le_v > 0 else 0.0,
-                    "AP Mes": ap_mes_v,
-                    "AP Cosecha": ap_cos_v,
-                    "AP Totales": ap_tot_v,
-                    "% AP Mes": (ap_mes_v / le_v) if le_v > 0 else 0.0,
-                    "% AP Total": (ap_tot_v / le_v) if le_v > 0 else 0.0,
-                    "Puntos AP": pts_ap_v,
-                })
-
-            df_t3_mes = pd.DataFrame(filas_t3).sort_values(["_agt_key", "_per"]).reset_index(drop=True)
-
-            bloques_t3 = []
-            for agt_key, grp_a in df_t3_mes.groupby("_agt_key", sort=False):
-                nom_a = grp_a["Asesor"].iloc[-1]
-                sup_a = grp_a["Supervisor"].iloc[-1]
-                n_mes_a = max(1, len(grp_a))
-
-                tram_a = grp_a["Trámites"].sum()
-                le_a = grp_a["LE"].sum()
-                eval_a = grp_a["Eval"].sum()
-                no_eval_a = grp_a["No Evaluado"].sum()
-                decl_a = grp_a["Decl"].sum()
-                canc_a = grp_a["Canc"].sum()
-                pend_a = grp_a["Pend"].sum()
-                ap_mes_a = grp_a["AP Mes"].sum()
-                ap_cos_a = grp_a["AP Cosecha"].sum()
-                ap_tot_a = grp_a["AP Totales"].sum()
-                pts_ap_a = grp_a["Puntos AP"].sum()
-
-                res_agt = pd.DataFrame([{
-                    "_per": 999999,
-                    "_agt_key": agt_key,
-                    "_tipo": "RESUMEN",
-                    "Mes": f"RESUMEN ({n_mes_a}m | Prom AP: {ap_tot_a / n_mes_a:.2f})",
-                    "Asesor": nom_a,
-                    "Supervisor": sup_a,
-                    "Trámites": tram_a,
-                    "LE": le_a,
-                    "% LE": (le_a / tram_a) if tram_a > 0 else 0.0,
-                    "No Cap": grp_a["No Cap"].sum(),
-                    "No Cond": grp_a["No Cond"].sum(),
-                    "Eval": eval_a,
-                    "% Eval": (eval_a / le_a) if le_a > 0 else 0.0,
-                    "No Evaluado": no_eval_a,
-                    "% No Evaluado": (no_eval_a / le_a) if le_a > 0 else 0.0,
-                    "Decl": decl_a,
-                    "% Decl": (decl_a / le_a) if le_a > 0 else 0.0,
-                    "Canc": canc_a,
-                    "% Canc": (canc_a / le_a) if le_a > 0 else 0.0,
-                    "Pend": pend_a,
-                    "% Pend": (pend_a / le_a) if le_a > 0 else 0.0,
-                    "AP Mes": ap_mes_a,
-                    "AP Cosecha": ap_cos_a,
-                    "AP Totales": ap_tot_a,
-                    "% AP Mes": (ap_mes_a / le_a) if le_a > 0 else 0.0,
-                    "% AP Total": (ap_tot_a / le_a) if le_a > 0 else 0.0,
-                    "Puntos AP": pts_ap_a,
-                }])
-
-                bloques_t3.append(grp_a)
-                bloques_t3.append(res_agt)
-
-            tram_g = df_t3_mes["Trámites"].sum()
-            le_g = df_t3_mes["LE"].sum()
-            eval_g = df_t3_mes["Eval"].sum()
-            no_eval_g = df_t3_mes["No Evaluado"].sum()
-            decl_g = df_t3_mes["Decl"].sum()
-            canc_g = df_t3_mes["Canc"].sum()
-            pend_g = df_t3_mes["Pend"].sum()
-            ap_mes_g = df_t3_mes["AP Mes"].sum()
-            ap_cos_g = df_t3_mes["AP Cosecha"].sum()
-            ap_tot_g = df_t3_mes["AP Totales"].sum()
-            pts_ap_g = df_t3_mes["Puntos AP"].sum()
-
-            tot_g_df = pd.DataFrame([{
-                "_per": 9999999,
-                "_agt_key": "ZZZZ",
-                "_tipo": "TOTAL",
-                "Mes": "TOTAL GENERAL",
-                "Asesor": f"{df_t3_mes['_agt_key'].nunique()} Asesor(es)",
-                "Supervisor": "-",
-                "Trámites": tram_g,
-                "LE": le_g,
-                "% LE": (le_g / tram_g) if tram_g > 0 else 0.0,
-                "No Cap": df_t3_mes["No Cap"].sum(),
-                "No Cond": df_t3_mes["No Cond"].sum(),
-                "Eval": eval_g,
-                "% Eval": (eval_g / le_g) if le_g > 0 else 0.0,
-                "No Evaluado": no_eval_g,
-                "% No Evaluado": (no_eval_g / le_g) if le_g > 0 else 0.0,
-                "Decl": decl_g,
-                "% Decl": (decl_g / le_g) if le_g > 0 else 0.0,
-                "Canc": canc_g,
-                "% Canc": (canc_g / le_g) if le_g > 0 else 0.0,
-                "Pend": pend_g,
-                "% Pend": (pend_g / le_g) if le_g > 0 else 0.0,
-                "AP Mes": ap_mes_g,
-                "AP Cosecha": ap_cos_g,
-                "AP Totales": ap_tot_g,
-                "% AP Mes": (ap_mes_g / le_g) if le_g > 0 else 0.0,
-                "% AP Total": (ap_tot_g / le_g) if le_g > 0 else 0.0,
-                "Puntos AP": pts_ap_g,
+            fila_res_agt = pd.DataFrame([{
+                'Mes': f"RESUMEN ({n_m}m | Prom LE: {tot_le_a / n_m:.1f} | Prom AP: {tot_ap_a / n_m:.1f})",
+                'Asesor': agt_nom,
+                'Supervisor': grp_agt['Supervisor'].iloc[-1],
+                'Total LE': tot_le_a,
+                'Total AP (Aprobadas)': tot_ap_a,
+                'Total Puntos Llave': tot_pts_a,
+                'Eval': eval_a,
+                '%_Eval': round((eval_a / tot_le_a * 100), 2) if tot_le_a > 0 else 0.0,
+                'No Evaluado': no_ev_a,
+                '%_No_Evaluado': round((no_ev_a / tot_le_a * 100), 2) if tot_le_a > 0 else 0.0,
+                'Decl': decl_a,
+                '%_Decl': round((decl_a / tot_le_a * 100), 2) if tot_le_a > 0 else 0.0,
+                'Canc': canc_a,
+                '%_Canc': round((canc_a / tot_le_a * 100), 2) if tot_le_a > 0 else 0.0,
+                'Pend': pend_a,
+                '%_AP_LE': round((tot_ap_a / tot_le_a * 100), 2) if tot_le_a > 0 else 0.0,
+                '_tipo': 'RESUMEN'
             }])
 
-            cols_mostrar_t3 = [
-                "Mes", "Asesor", "Supervisor", "Trámites", "LE", "% LE",
-                "No Cap", "No Cond", "Eval", "% Eval", "No Evaluado", "% No Evaluado",
-                "Decl", "% Decl", "Canc", "% Canc", "Pend", "% Pend",
-                "AP Mes", "AP Cosecha", "AP Totales", "% AP Mes", "% AP Total", "Puntos AP"
-            ]
+            grp_det_view = grp_agt[cols_m5_mensual].copy()
+            grp_det_view['_tipo'] = 'MES'
 
-            df_t3_final = pd.concat(bloques_t3 + [tot_g_df], ignore_index=True)
+            bloques_m5_mensual.append(grp_det_view)
+            bloques_m5_mensual.append(fila_res_agt)
 
-            def _estilo_t3(df_in):
-                st_df = pd.DataFrame("", index=df_in.index, columns=df_in.columns)
-                for idx, r in df_in.iterrows():
-                    tp = r.get("_tipo", "MES")
-                    if tp == "TOTAL":
-                        st_df.loc[idx, :] = "font-weight: bold; background-color: #e2e8f0; color: #0f172a; text-align: center !important;"
-                    elif tp == "RESUMEN":
-                        st_df.loc[idx, :] = "font-weight: bold; background-color: #eff6ff; color: #1e3a8a; text-align: center !important;"
-                    else:
-                        for c in df_in.columns:
-                            estilo_c = "text-align: center !important;"
-                            v = r[c]
-                            if c == "AP Totales" and isinstance(v, (int, float)) and v > 0:
-                                estilo_c += " background-color: #dcfce7; color: #15803d; font-weight: bold;"
-                            elif c == "% No Evaluado" and isinstance(v, (int, float)) and v > 0.75:
-                                estilo_c += " background-color: #fee2e2; color: #b91c1c;"
-                            st_df.loc[idx, c] = estilo_c
-                return st_df
+        tot_le_g = resumen_mensual['Total LE'].sum()
+        tot_ap_g = resumen_mensual['Total AP (Aprobadas)'].sum()
+        tot_pts_g = resumen_mensual['Total Puntos Llave'].sum()
+        eval_g = resumen_mensual['Eval'].sum()
+        no_ev_g = resumen_mensual['No Evaluado'].sum()
+        decl_g = resumen_mensual['Decl'].sum()
+        canc_g = resumen_mensual['Canc'].sum()
+        pend_g = resumen_mensual['Pend'].sum()
 
-            st.dataframe(
-                df_t3_final[cols_mostrar_t3].style.format({
-                    "Trámites": "{:,.0f}", "LE": "{:,.0f}", "% LE": "{:.1%}",
-                    "No Cap": "{:,.0f}", "No Cond": "{:,.0f}",
-                    "Eval": "{:,.0f}", "% Eval": "{:.1%}",
-                    "No Evaluado": "{:,.0f}", "% No Evaluado": "{:.1%}",
-                    "Decl": "{:,.0f}", "% Decl": "{:.1%}",
-                    "Canc": "{:,.0f}", "% Canc": "{:.1%}",
-                    "Pend": "{:,.0f}", "% Pend": "{:.1%}",
-                    "AP Mes": "{:,.0f}", "AP Cosecha": "{:,.0f}", "AP Totales": "{:,.0f}",
-                    "% AP Mes": "{:.1%}", "% AP Total": "{:.1%}",
-                    "Puntos AP": "{:,.1f}"
-                }).apply(lambda _: _estilo_t3(df_t3_final), axis=None),
-                use_container_width=True,
-                height=520,
-                hide_index=True
-            )
+        fila_total_g = pd.DataFrame([{
+            'Mes': 'TOTAL GENERAL',
+            'Asesor': f"{resumen_mensual['Asesor'].nunique()} Asesor(es)",
+            'Supervisor': '-',
+            'Total LE': tot_le_g,
+            'Total AP (Aprobadas)': tot_ap_g,
+            'Total Puntos Llave': tot_pts_g,
+            'Eval': eval_g,
+            '%_Eval': round((eval_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            'No Evaluado': no_ev_g,
+            '%_No_Evaluado': round((no_ev_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            'Decl': decl_g,
+            '%_Decl': round((decl_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            'Canc': canc_g,
+            '%_Canc': round((canc_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            'Pend': pend_g,
+            '%_AP_LE': round((tot_ap_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            '_tipo': 'TOTAL'
+        }])
+
+        df_m5_mensual_full = pd.concat(bloques_m5_mensual + [fila_total_g], ignore_index=True)
+        df_m5_mensual_view = df_m5_mensual_full[cols_m5_mensual].copy()
+        tipos_fila_m5 = df_m5_mensual_full['_tipo'].tolist()
+
+        def style_m5_mensual(df_st):
+            estilos = pd.DataFrame("", index=df_st.index, columns=df_st.columns)
+            for idx, tipo_f in enumerate(tipos_fila_m5):
+                if tipo_f == 'TOTAL':
+                    estilos.loc[idx, :] = "font-weight: bold; background-color: #e2e8f0; color: #0f172a;"
+                elif tipo_f == 'RESUMEN':
+                    estilos.loc[idx, :] = "font-weight: bold; background-color: #eff6ff; color: #1e3a8a;"
+                else:
+                    if df_st.loc[idx, 'Total AP (Aprobadas)'] > 0:
+                        estilos.loc[idx, 'Total AP (Aprobadas)'] = "background-color: #dcfce7; color: #15803d; font-weight: bold;"
+                    if df_st.loc[idx, '%_No_Evaluado'] > 75.0:
+                        estilos.loc[idx, '%_No_Evaluado'] = "background-color: #fee2e2; color: #b91c1c;"
+            return estilos
+
+        st.dataframe(
+            df_m5_mensual_view.style.format({
+                'Total LE': '{:,.0f}',
+                'Total AP (Aprobadas)': '{:,.0f}',
+                'Total Puntos Llave': '{:,.1f}',
+                'Eval': '{:,.0f}',
+                '%_Eval': '{:.2f}%',
+                'No Evaluado': '{:,.0f}',
+                '%_No_Evaluado': '{:.2f}%',
+                'Decl': '{:,.0f}',
+                '%_Decl': '{:.2f}%',
+                'Canc': '{:,.0f}',
+                '%_Canc': '{:.2f}%',
+                'Pend': '{:,.0f}',
+                '%_AP_LE': '{:.2f}%'
+            }).apply(style_m5_mensual, axis=None),
+            use_container_width=True,
+            hide_index=True,
+            height=520
+        )
 # =========================================================================
 # ⏱️ MÓDULO 6: REAL TIME PRODUCTIVIDAD
 # =========================================================================
