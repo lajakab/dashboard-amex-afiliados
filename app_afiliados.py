@@ -5062,7 +5062,7 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             0.0
         ).round(2)
 
-        resumen_mes_m5.rename(columns={
+resumen_mes_m5.rename(columns={
             'Asesores_Activos': 'Asesores Activos',
             'Total_LE': 'Total LE',
             'Total_AP': 'Total AP (Aprobadas)',
@@ -5071,6 +5071,25 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             'Prom_AP_Mes': 'Prom. AP / Asesor',
             'Prom_Puntos_Mes': 'Prom. Puntos / Asesor'
         }, inplace=True)
+
+        # Asegurar columnas requeridas antes de indexar
+        for col_req, default_val in [
+            ('Asesores Activos', 0),
+            ('Total LE', 0),
+            ('Prom. LE / Asesor', 0.0),
+            ('Total AP (Aprobadas)', 0),
+            ('Prom. AP / Asesor', 0.0),
+            ('%_AP_LE', 0.0),
+            ('Total Puntos Llave', 0.0),
+            ('Prom. Puntos / Asesor', 0.0),
+            ('Eval', 0),
+            ('No Evaluado', 0),
+            ('Decl', 0),
+            ('Canc', 0),
+            ('Pend', 0),
+        ]:
+            if col_req not in resumen_mes_m5.columns:
+                resumen_mes_m5[col_req] = default_val
 
         cols_res_mes_m5 = [
             'Mes', 'Asesores Activos',
@@ -5103,7 +5122,7 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
 
         df_mes_view = resumen_mes_m5[cols_res_mes_m5].copy()
         df_mes_view['_tipo'] = 'MES'
-        df_mes_full = pd.concat([df_mes_view, fila_total_mes_m5], ignore_index=True)
+        df_mes_full = pd.concat([df_mes_view, fila_total_mes_m5[cols_res_mes_m5 + ['_tipo']]], ignore_index=True)
         tipos_fila_mes_m5 = df_mes_full['_tipo'].tolist()
         df_mes_final = df_mes_full[cols_res_mes_m5].copy()
 
