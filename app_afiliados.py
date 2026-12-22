@@ -5027,6 +5027,127 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_m5_desglose_mensual_xlsx"
         )
+# -------------------------------------------------------------
+        # TABLA ADICIONAL M5: RESUMEN MENSUAL CONSOLIDADO Y PROMEDIOS
+        # (Dependiente de los filtros superiores y del Desglose Mensual)
+        # -------------------------------------------------------------
+        st.markdown("<h4 class='header-section'>📌 Consolidado por Mes (Totales LE / AP y Promedios del Periodo Filtrado)</h4>", unsafe_allow_html=True)
+        st.caption(
+            "Calculado sobre los mismos datos filtrados de la tabla Desglose Mensual. "
+            "Los promedios por mes se dividen entre la cantidad de asesores activos en ese mes."
+        )
+
+        resumen_mes_m5 = resumen_mensual.groupby('Mes', as_index=False).agg(
+            Asesores_Activos=('Asesor', 'nunique'),
+            Total_LE=('Total LE', 'sum'),
+            Total_AP=('Total AP (Aprobadas)', 'sum'),
+            Total_Puntos=('Total Puntos Llave', 'sum'),
+            Eval=('Eval', 'sum'),
+            No_Evaluado=('No Evaluado', 'sum'),
+            Decl=('Decl', 'sum'),
+            Canc=('Canc', 'sum'),
+            Pend=('Pend', 'sum')
+        )
+
+        resumen_mes_m5['_sort_mes'] = resumen_mes_m5['Mes'].apply(get_sort_key)
+        resumen_mes_m5 = resumen_mes_m5.sort_values('_sort_mes').reset_index(drop=True)
+
+        denom_asesores_mes = resumen_mes_m5['Asesores_Activos'].clip(lower=1)
+        resumen_mes_m5['Prom_LE_Mes'] = (resumen_mes_m5['Total_LE'] / denom_asesores_mes).round(1)
+        resumen_mes_m5['Prom_AP_Mes'] = (resumen_mes_m5['Total_AP'] / denom_asesores_mes).round(1)
+        resumen_mes_m5['Prom_Puntos_Mes'] = (resumen_mes_m5['Total_Puntos'] / denom_asesores_mes).round(1)
+        resumen_mes_m5['%_AP_LE'] = np.where(
+            resumen_mes_m5['Total_LE'] > 0,
+            (resumen_mes_m5['Total_AP'] / resumen_mes_m5['Total_LE'] * 100),
+            0.0
+        ).round(2)
+
+        resumen_mes_m5.rename(columns={
+            'Asesores_Activos': 'Asesores Activos',
+            'Total_LE': 'Total LE',
+            'Total_AP': 'Total AP (Aprobadas)',
+            'Total_Puntos': 'Total Puntos Llave',
+            'Prom_LE_Mes': 'Prom. LE / Asesor',
+            'Prom_AP_Mes': 'Prom. AP / Asesor',
+            'Prom_Puntos_Mes': 'Prom. Puntos / Asesor'
+        }, inplace=True)
+
+        cols_res_mes_m5 = [
+            'Mes', 'Asesores Activos',
+            'Total LE', 'Prom. LE / Asesor',
+            'Total AP (Aprobadas)', 'Prom. AP / Asesor',
+            '%_AP_LE',
+            'Total Puntos Llave', 'Prom. Puntos / Asesor',
+            'Eval', 'No Evaluado', 'Decl', 'Canc', 'Pend'
+        ]
+
+        n_meses_visibles = max(1, len(resumen_mes_m5))
+        tot_asesores_unicos_m5 = resumen_mensual['Asesor'].nunique()
+        fila_total_mes_m5 = pd.DataFrame([{
+            'Mes': 'TOTAL GENERAL',
+            'Asesores Activos': tot_asesores_unicos_m5,
+            'Total LE': tot_le_g,
+            'Prom. LE / Asesor': round(tot_le_g / n_meses_visibles, 1),
+            'Total AP (Aprobadas)': tot_ap_g,
+            'Prom. AP / Asesor': round(tot_ap_g / n_meses_visibles, 1),
+            '%_AP_LE': round((tot_ap_g / tot_le_g * 100), 2) if tot_le_g > 0 else 0.0,
+            'Total Puntos Llave': tot_pts_g,
+            'Prom. Puntos / Asesor': round(tot_pts_g / n_meses_visibles, 1),
+            'Eval': eval_g,
+            'No Evaluado': no_ev_g,
+            'Decl': decl_g,
+            'Canc': canc_g,
+            'Pend': pend_g,
+            '_tipo': 'TOTAL'
+        }])
+
+        df_mes_view = resumen_mes_m5[cols_res_mes_m5].copy()
+        df_mes_view['_tipo'] = 'MES'
+        df_mes_full = pd.concat([df_mes_view, fila_total_mes_m5], ignore_index=True)
+        tipos_fila_mes_m5 = df_mes_full['_tipo'].tolist()
+        df_mes_final = df_mes_full[cols_res_mes_m5].copy()
+
+        def style_m5_resumen_mes(df_st):
+            estilos = pd.DataFrame("", index=df_st.index, columns=df_st.columns)
+            for idx, tipo_f in enumerate(tipos_fila_mes_m5):
+                if tipo_f == 'TOTAL':
+                    estilos.loc[idx, :] = "font-weight: bold; background-color: #e2e8f0; color: #0f172a;"
+                elif df_st.loc[idx, 'Total AP (Aprobadas)'] > 0:
+                    estilos.loc[idx, 'Total AP (Aprobadas)'] = "background-color: #dcfce7; color: #15803d; font-weight: bold;"
+            return estilos
+
+        st.dataframe(
+            df_mes_final.style.format({
+                'Asesores Activos': '{:,.0f}',
+                'Total LE': '{:,.0f}',
+                'Prom. LE / Asesor': '{:,.1f}',
+                'Total AP (Aprobadas)': '{:,.0f}',
+                'Prom. AP / Asesor': '{:,.1f}',
+                '%_AP_LE': '{:.2f}%',
+                'Total Puntos Llave': '{:,.1f}',
+                'Prom. Puntos / Asesor': '{:,.1f}',
+                'Eval': '{:,.0f}',
+                'No Evaluado': '{:,.0f}',
+                'Decl': '{:,.0f}',
+                'Canc': '{:,.0f}',
+                'Pend': '{:,.0f}'
+            }).apply(style_m5_resumen_mes, axis=None),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            label="📥 Descargar Consolidado por Mes en Excel",
+            data=exportar_excel_m5(
+                df_mes_final,
+                sheet_name="Consolidado_Por_Mes",
+                tipos_fila=tipos_fila_mes_m5
+            ),
+            file_name="m5_consolidado_por_mes.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_m5_consolidado_mes_xlsx"
+        )
+        
 # =========================================================================
 # ⏱️ MÓDULO 6: REAL TIME PRODUCTIVIDAD
 # =========================================================================
