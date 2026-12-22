@@ -5028,6 +5028,7 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             key="dl_m5_desglose_mensual_xlsx"
         )
 # -------------------------------------------------------------
+# -------------------------------------------------------------
         # TABLA ADICIONAL M5: RESUMEN MENSUAL CONSOLIDADO Y PROMEDIOS
         # (Dependiente de los filtros superiores y del Desglose Mensual)
         # -------------------------------------------------------------
@@ -5062,7 +5063,7 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             0.0
         ).round(2)
 
-resumen_mes_m5.rename(columns={
+        resumen_mes_m5.rename(columns={
             'Asesores_Activos': 'Asesores Activos',
             'Total_LE': 'Total LE',
             'Total_AP': 'Total AP (Aprobadas)',
@@ -5072,7 +5073,6 @@ resumen_mes_m5.rename(columns={
             'Prom_Puntos_Mes': 'Prom. Puntos / Asesor'
         }, inplace=True)
 
-        # Asegurar columnas requeridas antes de indexar
         for col_req, default_val in [
             ('Asesores Activos', 0),
             ('Total LE', 0),
@@ -5166,7 +5166,6 @@ resumen_mes_m5.rename(columns={
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_m5_consolidado_mes_xlsx"
         )
-        
 # =========================================================================
 # ⏱️ MÓDULO 6: REAL TIME PRODUCTIVIDAD
 # =========================================================================
