@@ -4256,10 +4256,13 @@ elif opcion_hoja == "🧑‍💼 Módulo 4: Análisis Supervisor":
 # MÓDULO 5: PROMEDIO GENERAL DEL ASESOR (CONSOLIDADO MULTI-MES & MATRIZ)
 # =====================================================================
 elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
+    import io
     import pandas as pd
     import numpy as np
     import plotly.express as px
     import plotly.graph_objects as go
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
 
     st.markdown("<div class='main-title'>👤 Módulo 5: Promedio General del Asesor</div>", unsafe_allow_html=True)
     st.markdown(
@@ -4268,6 +4271,129 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         "Puntos Llave acumulados estrictamente por aprobaciones y matriz de cuartiles operativos.</div>", 
         unsafe_allow_html=True
     )
+
+    # -----------------------------------------------------------------
+    # FUNCIÓN AUXILIAR: EXPORTAR A EXCEL CON FORMATO Y FILAS AJUSTADAS
+    # -----------------------------------------------------------------
+    def exportar_excel_m5(df_export, sheet_name="Datos", tipos_fila=None):
+        """
+        Exporta un DataFrame a bytes de Excel (.xlsx) aplicando:
+        - Formato de encabezados y bordes.
+        - Formatos numéricos (enteros, decimales, porcentajes).
+        - Colores condicionales para la tabla de Desglose Mensual (RESUMEN, TOTAL, AP > 0, %_No_Evaluado > 75%).
+        - Autoajuste de ancho de columnas y alto de filas (con wrap_text).
+        """
+        output = io.BytesIO()
+        df_clean = df_export.copy()
+
+        # Convertir columnas categóricas a texto para evitar errores de openpyxl
+        for col in df_clean.columns:
+            if str(df_clean[col].dtype) == 'category':
+                df_clean[col] = df_clean[col].astype(str)
+
+        with pd.ExcelWriter(output, engine='openpyxl') as writer:
+            df_clean.to_excel(writer, index=False, sheet_name=sheet_name[:31])
+            ws = writer.sheets[sheet_name[:31]]
+
+            # Estilos base
+            thin_border = Border(
+                left=Side(style='thin', color='CBD5E1'),
+                right=Side(style='thin', color='CBD5E1'),
+                top=Side(style='thin', color='CBD5E1'),
+                bottom=Side(style='thin', color='CBD5E1')
+            )
+            header_fill = PatternFill(start_color='1E293B', end_color='1E293B', fill_type='solid')
+            header_font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
+            base_font = Font(name='Calibri', size=10, color='0F172A')
+
+            # Fills para filas especiales y alertas
+            total_fill = PatternFill(start_color='E2E8F0', end_color='E2E8F0', fill_type='solid')
+            total_font = Font(name='Calibri', size=10, bold=True, color='0F172A')
+            resumen_fill = PatternFill(start_color='EFF6FF', end_color='EFF6FF', fill_type='solid')
+            resumen_font = Font(name='Calibri', size=10, bold=True, color='1E3A8A')
+            green_fill = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
+            green_font = Font(name='Calibri', size=10, bold=True, color='15803D')
+            red_fill = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
+            red_font = Font(name='Calibri', size=10, color='B91C1C')
+
+            # Estilizar encabezados (Fila 1)
+            ws.row_dimensions[1].height = 28
+            for col_idx, col_name in enumerate(df_clean.columns, start=1):
+                cell = ws.cell(row=1, column=col_idx)
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = thin_border
+
+            # Estilizar filas de datos y formatos numéricos
+            col_names = list(df_clean.columns)
+            for r_idx in range(2, len(df_clean) + 2):
+                data_idx = r_idx - 2
+                tipo_f = tipos_fila[data_idx] if (tipos_fila is not None and data_idx < len(tipos_fila)) else 'MES'
+                max_lines = 1
+
+                for c_idx, col_name in enumerate(col_names, start=1):
+                    cell = ws.cell(row=r_idx, column=c_idx)
+                    cell.border = thin_border
+                    val = cell.value
+
+                    # Alineación
+                    if col_name in ['Asesor', 'Supervisor', 'Mes']:
+                        cell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+                    else:
+                        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+                    # Formato numérico igual al dashboard
+                    if isinstance(val, (int, float, np.number)) and not pd.isna(val):
+                        if col_name.startswith('%_'):
+                            cell.number_format = '0.00"%"'
+                        elif 'Prom_' in col_name or 'Puntos' in col_name:
+                            cell.number_format = '#,##0.0'
+                        else:
+                            cell.number_format = '#,##0'
+
+                    # Estilos condicionales por tipo de fila
+                    if tipo_f == 'TOTAL':
+                        cell.fill = total_fill
+                        cell.font = total_font
+                    elif tipo_f == 'RESUMEN':
+                        cell.fill = resumen_fill
+                        cell.font = resumen_font
+                    else:
+                        cell.font = base_font
+                        if tipos_fila is not None:
+                            if col_name == 'Total AP (Aprobadas)' and isinstance(val, (int, float, np.number)) and val > 0:
+                                cell.fill = green_fill
+                                cell.font = green_font
+                            elif col_name == '%_No_Evaluado' and isinstance(val, (int, float, np.number)) and val > 75.0:
+                                cell.fill = red_fill
+                                cell.font = red_font
+
+                    # Estimar líneas para ajustar alto de fila
+                    if val is not None:
+                        s_val = str(val)
+                        if '\n' in s_val:
+                            max_lines = max(max_lines, len(s_val.split('\n')))
+                        elif len(s_val) > 35:
+                            max_lines = max(max_lines, 2)
+
+                # Ajuste automático del alto de fila
+                ws.row_dimensions[r_idx].height = max(20, max_lines * 16 + 4)
+
+            # Ajuste automático del ancho de columnas
+            for c_idx, col_name in enumerate(col_names, start=1):
+                col_letter = get_column_letter(c_idx)
+                max_len = len(str(col_name))
+                for val in df_clean[col_name].dropna().astype(str):
+                    if len(val) > max_len:
+                        max_len = len(val)
+                ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 48)
+
+            # Congelar fila de encabezado
+            ws.freeze_panes = 'A2'
+
+        output.seek(0)
+        return output.getvalue()
 
     # 1. OBTENCIÓN DEL DATAFRAME DE VENTAS PRINCIPAL
     df_vta_m5 = None
@@ -4393,10 +4519,7 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
     df_vta_m5['Is_Eval'] = ((df_vta_m5['Is_LE'] == 1) & (s_decision.isin(['A', 'D', 'P', 'C']))).astype(int)
     df_vta_m5['Is_No_Eval'] = ((df_vta_m5['Is_LE'] == 1) & (~s_decision.isin(['A', 'D', 'P', 'C']))).astype(int)
 
-    # -------------------------------------------------------------------------
-    # AJUSTE REQUERIDO: CÁLCULO DE PUNTOS SEGÚN CUADRO DE PRODUCTIVIDAD (MÓDULO 2 / 3)
     # Solo suman puntos las Aprobadas (Is_AP == 1); si la celda es NaN toma 1.0 por defecto.
-    # -------------------------------------------------------------------------
     s_pts_raw = pd.to_numeric(get_clean_series(df_vta_m5, c_puntos_llave, default_val="1"), errors='coerce').fillna(1.0)
     df_vta_m5['Puntos_Llave_Num'] = np.where(df_vta_m5['Is_AP'] == 1, s_pts_raw, 0.0)
 
@@ -4584,30 +4707,65 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         with st.expander("🚨 Ver detalle completo de los 10 Asesores con menor Promedio LE/Mes", expanded=True):
             st.caption("Asesores que requieren refuerzo en generación de Leads Efectivos:")
             st.dataframe(top10_le_low[cols_export], use_container_width=True, hide_index=True)
+            st.download_button(
+                label="📥 Descargar Excel - Top 10 Menor LE/Mes",
+                data=exportar_excel_m5(top10_le_low[cols_export], sheet_name="Top10_Menor_LE"),
+                file_name="m5_top10_menor_le_mes.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_m5_alt1_xlsx"
+            )
 
     with tab_alt2:
         top10_ap_low = resumen_asesor.sort_values(by='Prom_AP_Mes', ascending=True).head(10)
         with st.expander("🚨 Ver detalle completo de los 10 Asesores con menor Promedio de Aprobaciones (AP)/Mes", expanded=True):
             st.caption("Asesores con baja tasa de cierre/aprobaciones efectivas:")
             st.dataframe(top10_ap_low[cols_export], use_container_width=True, hide_index=True)
+            st.download_button(
+                label="📥 Descargar Excel - Top 10 Menor AP/Mes",
+                data=exportar_excel_m5(top10_ap_low[cols_export], sheet_name="Top10_Menor_AP"),
+                file_name="m5_top10_menor_ap_mes.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_m5_alt2_xlsx"
+            )
 
     with tab_alt3:
         top10_pts_low = resumen_asesor.sort_values(by='Prom_Puntos_Mes', ascending=True).head(10)
         with st.expander("🚨 Ver detalle completo de los 10 Asesores con menor Promedio de Puntos Llave/Mes", expanded=True):
             st.caption("Asesores ubicados en el fondo de la tabla de puntos acumulados:")
             st.dataframe(top10_pts_low[cols_export], use_container_width=True, hide_index=True)
+            st.download_button(
+                label="📥 Descargar Excel - Top 10 Menor Puntos/Mes",
+                data=exportar_excel_m5(top10_pts_low[cols_export], sheet_name="Top10_Menor_Puntos"),
+                file_name="m5_top10_menor_puntos_mes.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_m5_alt3_xlsx"
+            )
 
     with tab_alt4:
         top10_eval_low = resumen_asesor.sort_values(by='%_Eval', ascending=True).head(10)
         with st.expander("🚨 Ver detalle completo de los 10 Asesores con menor % Evaluado (% Eval)", expanded=True):
             st.caption("Asesores con mayor porcentaje de dictaminaciones pendientes/no evaluadas:")
             st.dataframe(top10_eval_low[cols_export], use_container_width=True, hide_index=True)
+            st.download_button(
+                label="📥 Descargar Excel - Top 10 Menor % Eval",
+                data=exportar_excel_m5(top10_eval_low[cols_export], sheet_name="Top10_Menor_Eval"),
+                file_name="m5_top10_menor_pct_eval.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_m5_alt4_xlsx"
+            )
 
     with tab_alt5:
         top10_ap_le_low = resumen_asesor.sort_values(by='%_AP_LE', ascending=True).head(10)
         with st.expander("🚨 Ver detalle completo de los 10 Asesores con menor % Aprobaciones sobre LE (% AP / LE)", expanded=True):
             st.caption("Asesores con menor perfilamiento o efectividad final sobre el total de LE gestionados:")
             st.dataframe(top10_ap_le_low[cols_export], use_container_width=True, hide_index=True)
+            st.download_button(
+                label="📥 Descargar Excel - Top 10 Menor % AP/LE",
+                data=exportar_excel_m5(top10_ap_le_low[cols_export], sheet_name="Top10_Menor_AP_LE"),
+                file_name="m5_top10_menor_pct_ap_le.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_m5_alt5_xlsx"
+            )
 
     st.divider()
 
@@ -4621,6 +4779,14 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         resumen_display[cols_export],
         use_container_width=True,
         hide_index=True
+    )
+
+    st.download_button(
+        label="📥 Descargar Tabla Consolidada en Excel",
+        data=exportar_excel_m5(resumen_display[cols_export], sheet_name="Consolidado_Asesores"),
+        file_name="m5_promedio_general_asesor.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key="dl_m5_consolidado_xlsx"
     )
 
     # 12. MATRIZ VISUAL DE CUARTILES (PLOTLY)
@@ -4663,7 +4829,8 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
         )
         fig_bar.update_traces(textposition='outside')
         st.plotly_chart(fig_bar, use_container_width=True)
-# 13. DESGLOSE MENSUAL POR ASESOR Y SUPERVISOR (DETALLE + RESUMEN)
+
+    # 13. DESGLOSE MENSUAL POR ASESOR Y SUPERVISOR (DETALLE + RESUMEN)
     st.divider()
     st.markdown("<h3 class='header-section'>🗓️ Desglose Mensual por Asesor y Supervisor (Detalle + Resumen)</h3>", unsafe_allow_html=True)
     st.caption(
@@ -4847,6 +5014,18 @@ elif "5." in opcion_hoja or "Promedio General" in opcion_hoja:
             use_container_width=True,
             hide_index=True,
             height=520
+        )
+
+        st.download_button(
+            label="📥 Descargar Desglose Mensual en Excel",
+            data=exportar_excel_m5(
+                df_m5_mensual_view,
+                sheet_name="Desglose_Mensual",
+                tipos_fila=tipos_fila_m5
+            ),
+            file_name="m5_desglose_mensual_asesores.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_m5_desglose_mensual_xlsx"
         )
 # =========================================================================
 # ⏱️ MÓDULO 6: REAL TIME PRODUCTIVIDAD
