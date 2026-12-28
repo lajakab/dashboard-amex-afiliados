@@ -454,7 +454,11 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
             how="left"
         )
     if not df_malla.empty and len(df_malla.columns) > 13:
-      df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
+      df_malla["Fecha"] = (
+    parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
+    if "parse_fecha_sucia" in globals()
+    else pd.to_datetime(df_malla.iloc[:, 13], errors="coerce").dt.date
+        )
       col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
       if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
         df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
