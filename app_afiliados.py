@@ -204,12 +204,21 @@ def cargar_pestanas():
       st.error(f"Error leyendo '{name}': {type(e).__name__} — {e}")
       return pd.DataFrame()
 
+  df_v = load_pq("ventas.parquet")
+  if df_v.empty:
+    for alt in ["tb_afiliado_report_leads_amex.parquet", "Amex_Afiliados.parquet", "bbdd.parquet"]:
+      temp = load_pq(alt)
+      if not temp.empty:
+        st.info(f"ℹ️ 'ventas.parquet' tenía 0 filas. Cargando '{alt}' ({len(temp):,} filas, {len(temp.columns)} columnas).")
+        df_v = temp
+        break
+
   df_c = load_pq("calls.parquet")
   if df_c.empty:
     df_c = load_pq("llamadas.parquet")
 
   return (
-      load_pq("ventas.parquet"),
+      df_v,
       load_pq("planta.parquet"),
       load_pq("seg_ppto.parquet"),
       load_pq("malla_día.parquet"),
