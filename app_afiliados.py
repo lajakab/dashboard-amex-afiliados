@@ -294,6 +294,33 @@ if not df_ventas.empty and len(df_ventas.columns) > 40:
   if col_id_vta:
     df_ventas["id_per_clean"] = pd.to_numeric(df_ventas[col_id_vta], errors="coerce")
 
+def parse_fecha_sucia(serie, año):
+  def extract_date(val):
+    if pd.isna(val) or val == "" or str(val).strip().lower() == "nan":
+      return pd.NaT
+    val_str = str(val).strip().lower()
+    if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
+      try:
+        return pd.to_datetime(val_str[:10]).date()
+      except Exception:
+        pass
+    m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
+    if m:
+      d, mes_str = int(m.group(1)), m.group(2)
+      m_num = {
+          "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+          "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
+      }.get(mes_str, 1)
+      try:
+        return date(año, m_num, d)
+      except Exception:
+        pass
+    try:
+      return pd.to_datetime(val, errors="coerce").date()
+    except Exception:
+      return pd.NaT
+
+  return serie.apply(extract_date)
 # NAVEGACIÓN PRINCIPAL EN EL SIDEBAR
 st.sidebar.image(
     "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fa/American_Express_logo_%282018%29.svg/1200px-American_Express_logo_%282018%29.svg.png",
