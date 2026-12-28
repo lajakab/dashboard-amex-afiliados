@@ -194,7 +194,28 @@ def render_gauge_svg(pct):
     </div>"""
 
 @st.cache_data
+import os
+
+@st.cache_data
 def cargar_pestanas():
+  def load_pq(name):
+    try:
+      return pd.read_parquet(name)
+    except Exception as e:
+      st.error(f"Error leyendo '{name}': {type(e).__name__} — {e}")
+      return pd.DataFrame()
+
+  df_c = load_pq("calls.parquet")
+  if df_c.empty:
+    df_c = load_pq("llamadas.parquet")
+
+  return (
+      load_pq("ventas.parquet"),
+      load_pq("planta.parquet"),
+      load_pq("seg_ppto.parquet"),
+      load_pq("malla_día.parquet"),
+      df_c,
+  ):
   def load_pq(name):
     try:
       return pd.read_parquet(name)
