@@ -205,14 +205,13 @@ def cargar_pestanas():
       return pd.DataFrame()
 
   df_v = load_pq("ventas.parquet")
-  if df_v.empty:
-    for alt in ["tb_afiliado_report_leads_amex.parquet", "Amex_Afiliados.parquet", "bbdd.parquet"]:
-      temp = load_pq(alt)
-      if not temp.empty:
-        st.info(f"ℹ️ 'ventas.parquet' tenía 0 filas. Cargando '{alt}' ({len(temp):,} filas, {len(temp.columns)} columnas).")
-        df_v = temp
-        break
-
+  st.write("**Diagnóstico de archivos Parquet:**")
+  for alt in ["ventas.parquet", "tb_afiliado_report_leads_amex.parquet", "Amex_Afiliados.parquet", "bbdd.parquet"]:
+    temp = load_pq(alt)
+    st.write(f"- `{alt}` → **{len(temp):,} filas**, **{len(temp.columns)} columnas**")
+    if df_v.empty and len(temp) > 0 and len(temp.columns) > 40:
+      df_v = temp
+      
   df_c = load_pq("calls.parquet")
   if df_c.empty:
     df_c = load_pq("llamadas.parquet")
