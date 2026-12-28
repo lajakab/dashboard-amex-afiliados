@@ -1659,7 +1659,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         )
 
   else:
-    st.warning("⚠️ No se encontró la hoja de Ventas o le faltan columnas.")
+    st.warning(f"⚠️ df_ventas filas={len(df_ventas)}, columnas={len(df_ventas.columns)}")
+    st.write("Archivos en la carpeta raíz:", os.listdir("."))
 # =========================================================================
 # 👥 MÓDULO 2: ANÁLISIS OPERATIVO - ASESORES & SUPERVISORES (CON FORMATO CONDICIONAL & HISTÓRICO MULTIMES)
 # =========================================================================
