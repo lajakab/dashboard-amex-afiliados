@@ -61,9 +61,9 @@ st.markdown(
         font-size: 12px;
     }
     .table-card-row:last-child { border-bottom: none; }
-    
+
     /* Forzar centrado absoluto de celdas y encabezados en la tabla */
-    [data-testid="stDataFrame"] td, 
+    [data-testid="stDataFrame"] td,
     [data-testid="stDataFrame"] th,
     div[data-testid="stDataFrame"] div[role="gridcell"],
     div[data-testid="stDataFrame"] div[role="columnheader"] {
@@ -162,7 +162,7 @@ def interpolate_color_3pt(val, vmin, vmax, rgb_low, rgb_mid, rgb_high):
     t = (norm - 0.5) / 0.5
     r = int(rgb_mid[0] + t * (rgb_high[0] - rgb_mid[0]))
     g = int(rgb_mid[1] + t * (rgb_high[1] - rgb_mid[1]))
-    b = int(rgb_high[2] + t * (rgb_high[2] - rgb_mid[2]))
+    b = int(rgb_mid[2] + t * (rgb_high[2] - rgb_mid[2]))
   return f"background-color: rgb({r}, {g}, {b}); color: #0f172a;"
 
 # Termómetros visuales
@@ -192,6 +192,33 @@ def render_gauge_svg(pct):
             <line x1="50" y1="42" x2="{nx:.1f}" y2="{ny:.1f}" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/>
         </svg>
     </div>"""
+
+def parse_fecha_sucia(serie, año):
+  def extract_date(val):
+    if pd.isna(val) or val == "" or str(val).strip().lower() == "nan":
+      return pd.NaT
+    val_str = str(val).strip().lower()
+    if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
+      try:
+        return pd.to_datetime(val_str[:10]).date()
+      except Exception:
+        pass
+    m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
+    if m:
+      d, mes_str = int(m.group(1)), m.group(2)
+      m_num = {
+          "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+          "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
+      }.get(mes_str, 1)
+      try:
+        return date(año, m_num, d)
+      except Exception:
+        pass
+    try:
+      return pd.to_datetime(val, errors="coerce").date()
+    except Exception:
+      return pd.NaT
+  return serie.apply(extract_date)
 
 @st.cache_data
 def cargar_pestanas():
@@ -251,8 +278,10 @@ if not df_distribucion.empty:
 
   if col_id_dist:
     df_distribucion["id_per_clean"] = pd.to_numeric(df_distribucion[col_id_dist], errors="coerce")
-    if col_sup_dist: df_distribucion["Supervisor"] = df_distribucion[col_sup_dist]
-    if col_agt_dist: df_distribucion["agente"] = df_distribucion[col_agt_dist]
+    if col_sup_dist:
+      df_distribucion["Supervisor"] = df_distribucion[col_sup_dist]
+    if col_agt_dist:
+      df_distribucion["agente"] = df_distribucion[col_agt_dist]
 
 if not df_calls.empty:
   col_c_id = next((c for c in df_calls.columns if str(c).strip().lower() in ["id_user", "id_per", "id", "c"]), df_calls.columns[2] if len(df_calls.columns) > 2 else None)
@@ -264,9 +293,10 @@ if not df_calls.empty:
   df_calls["Calls_Val"] = pd.to_numeric(df_calls[col_c_val], errors="coerce").fillna(0) if col_c_val else 0
 
 if not df_ventas.empty and len(df_ventas.columns) > 40:
-  col_fvta = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA"]), 4)
-  col_c_has_le = (len(df_ventas.columns) > 2 and (df_ventas.iloc[:, 2].astype(str).str.strip().str.upper() == "LEAD EFECTIVO").any())
-  col_estado = (2 if col_c_has_le else next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["ESTADO", "ESTADO LEAD", "ESTADO_LEAD", "STATUS"]), 7))
+  # fecha_vta en Columna F (índice 5) y estatus_val en Columna D (índice 3)
+  col_fvta = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA", "FECHA_VTA"]), 5)
+  col_d_has_le = (len(df_ventas.columns) > 3 and (df_ventas.iloc[:, 3].astype(str).str.strip().str.upper() == "LEAD EFECTIVO").any())
+  col_estado = (3 if col_d_has_le else next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["ESTADO", "ESTADO LEAD", "ESTADO_LEAD", "STATUS", "ESTATUS_VAL"]), 7))
   col_dec = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["DECISION", "DECISIÓN", "AT", "DECISION FINAL", "ESTADO DECISION", "DECISION_FINAL"]), 45)
   col_bx = 75 if len(df_ventas.columns) > 75 else -1
 
@@ -294,33 +324,6 @@ if not df_ventas.empty and len(df_ventas.columns) > 40:
   if col_id_vta:
     df_ventas["id_per_clean"] = pd.to_numeric(df_ventas[col_id_vta], errors="coerce")
 
-def parse_fecha_sucia(serie, año):
-  def extract_date(val):
-    if pd.isna(val) or val == "" or str(val).strip().lower() == "nan":
-      return pd.NaT
-    val_str = str(val).strip().lower()
-    if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-      try:
-        return pd.to_datetime(val_str[:10]).date()
-      except Exception:
-        pass
-    m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
-    if m:
-      d, mes_str = int(m.group(1)), m.group(2)
-      m_num = {
-          "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
-          "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
-      }.get(mes_str, 1)
-      try:
-        return date(año, m_num, d)
-      except Exception:
-        pass
-    try:
-      return pd.to_datetime(val, errors="coerce").date()
-    except Exception:
-      return pd.NaT
-
-  return serie.apply(extract_date)
 # NAVEGACIÓN PRINCIPAL EN EL SIDEBAR
 st.sidebar.image(
     "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fa/American_Express_logo_%282018%29.svg/1200px-American_Express_logo_%282018%29.svg.png",
@@ -335,11 +338,12 @@ opcion_hoja = st.sidebar.radio(
         "🗓️ Módulo 3: Productividad Diaria",
         "🧑‍💼 Módulo 4: Análisis Supervisor",
         "5. Promedio General del Asesor",
-        "6. ⏱️ Real Time Productividad",  # <-- AGREGAR ESTA LÍNEA
+        "6. ⏱️ Real Time Productividad",
     ],
 )
+
 # =========================================================================
-# 📊 MÓDULO 1: INFORME GERENCIAL POR DÍA (SIN NINGÚN CAMBIO)
+# 📊 MÓDULO 1: INFORME GERENCIAL POR DÍA
 # =========================================================================
 if opcion_hoja == "📊 Informe Gerencial por Día":
   if not df_ventas.empty and len(df_ventas.columns) > 40:
@@ -365,23 +369,6 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       asesor_sel = st.sidebar.selectbox("Asesor", asesores)
       if asesor_sel != "Todos":
         df_ventas = df_ventas[df_ventas[col_as] == asesor_sel]
-
-    def parse_fecha_sucia(serie, año):
-      def extract_date(val):
-        if pd.isna(val) or val == "" or val == "nan": return pd.NaT
-        val_str = str(val).strip().lower()
-        if re.match(r"^\d{4}-\d{2}-\d{2}", val_str):
-          try: return pd.to_datetime(val_str[:10]).date()
-          except: pass
-        m = re.search(r"(\d{1,2})-([a-z]{3})", val_str)
-        if m:
-          d, mes_str = int(m.group(1)), m.group(2)
-          m_num = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}.get(mes_str, 1)
-          try: return date(año, m_num, d)
-          except: pass
-        try: return pd.to_datetime(val, errors="coerce").date()
-        except: return pd.NaT
-      return serie.apply(extract_date)
 
     festivos_mx = holidays.Mexico(years=año_sel)
     num_dias = calendar.monthrange(año_sel, mes_sel)[1]
@@ -415,27 +402,25 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
       df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
 
-  if not df_ppto.empty:
-    # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
-    col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
-    col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
-    col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
-    col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
-    col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
+    if not df_ppto.empty:
+      col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
+      col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
+      col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
+      col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
+      col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
 
-    # Respaldo por posición si los nombres sufren variaciones menores
-    if not col_f and len(df_ppto.columns) > 36:
+      if not col_f and len(df_ppto.columns) > 36:
         col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
-    if not col_m_dia and len(df_ppto.columns) > 37:
+      if not col_m_dia and len(df_ppto.columns) > 37:
         col_m_dia = df_ppto.columns[37]
-    if not col_m_as and len(df_ppto.columns) > 38:
+      if not col_m_as and len(df_ppto.columns) > 38:
         col_m_as = df_ppto.columns[38]
-    if not col_m_ap_m and len(df_ppto.columns) > 39:
+      if not col_m_ap_m and len(df_ppto.columns) > 39:
         col_m_ap_m = df_ppto.columns[39]
-    if not col_m_ap_c and len(df_ppto.columns) > 40:
+      if not col_m_ap_c and len(df_ppto.columns) > 40:
         col_m_ap_c = df_ppto.columns[40]
 
-    if col_f is not None and "año_sel" in locals():
+      if col_f is not None:
         df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
         df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
         df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
@@ -448,25 +433,22 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                 "Meta Día Lead Efectivo": "max",
                 "Meta Asesor": "max",
                 "Meta AP Mes": "max",
-                "Meta AP Cosecha": "max"
+                "Meta AP Cosecha": "max",
             }).reset_index(),
             on="Fecha",
-            how="left"
+            how="left",
         )
+
     if not df_malla.empty and len(df_malla.columns) > 13:
-        serie_malla_fecha = df_malla.iloc[:, 13]
-        anio_ref = año_sel if "año_sel" in locals() else globals().get("año_sel", date.today().year)
-        if "parse_fecha_sucia" in globals():
-        df_malla["Fecha"] = parse_fecha_sucia(serie_malla_fecha, anio_ref)
-        else:
-        df_malla["Fecha"] = pd.to_datetime(serie_malla_fecha, errors="coerce").dt.date
-        col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
-    if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
+      df_malla["Fecha"] = parse_fecha_sucia(df_malla.iloc[:, 13], año_sel)
+      col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
+      if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
         df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
         df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
-            
+
     for col in ["Agentes Plantilla", "Agentes Log", "Meta Día Lead Efectivo", "Meta Asesor", "Meta AP Mes", "Meta AP Cosecha", "Tiempo Real"]:
-      if col not in df_cal.columns: df_cal[col] = 0
+      if col not in df_cal.columns:
+        df_cal[col] = 0
     df_cal = df_cal.fillna(0)
 
     df_ventas_vta = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
@@ -508,7 +490,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     df_final["Meta Lead Efectivos Programados"] = df_final["Meta Asesor"] * df_final["Agentes Plantilla"]
     df_final["Meta Lead Efectivos Log"] = df_final["Meta Asesor"] * df_final["Agentes Log"]
     df_final["Diferencia LE"] = df_final["Meta Lead Efectivos Programados"] - df_final["Meta Lead Efectivos Log"]
-    
+
     df_final["GAP LE"] = 0.0
     mask_pasado = df_final["Fecha"] < date.today()
     df_final.loc[mask_pasado, "GAP LE"] = (df_final.loc[mask_pasado, "Lead Efectivo"].cumsum() - df_final.loc[mask_pasado, "Meta Día Lead Efectivo"].cumsum())
@@ -563,7 +545,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         "Cancelado": "Canc",
         "% Cancelado": "% Canc",
         "Pendiente": "Pend",
-        "% Pendiente": "% Pend"
+        "% Pendiente": "% Pend",
     }
     df_vista = df_vista.rename(columns=rename_dict)
 
@@ -601,8 +583,10 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     desv_ap = pct_ap_acum_mes_ultimo - meta_ap_objetivo
 
     df_pasado = df_final[df_final["Fecha"] < date.today()]
-    if df_pasado.empty: df_pasado = df_final[df_final["Fecha"] <= date.today()]
-    if df_pasado.empty: df_pasado = df_final
+    if df_pasado.empty:
+      df_pasado = df_final[df_final["Fecha"] <= date.today()]
+    if df_pasado.empty:
+      df_pasado = df_final
 
     meta_le_acum_fecha = df_pasado["Meta Día Lead Efectivo"].sum()
     meta_le_total_mes = df_final["Meta Día Lead Efectivo"].sum()
@@ -632,7 +616,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-subtext">Meta Mes: <b>{int(meta_le_total_mes):,}</b> ({pct_cumpl_le_total:.1%})</div>
               <div class="kpi-subtext">Cumpl. a la Fecha: <span class="{badg}">{pct_cumpl_le_fecha:.1%}</span></div>
               {render_pila_bar(pct_cumpl_le_fecha)}
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     with col_kpi2:
@@ -645,7 +630,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-subtext">Esperado a la Fecha: <b>{int(meta_le_acum_fecha):,}</b></div>
               <div class="kpi-subtext">Cumpl. a la Fecha: <span class="{badg_cumpl}">{pct_gap_cumpl:.1%}</span></div>
               {render_pila_bar(pct_gap_cumpl)}
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     with col_kpi3:
@@ -656,7 +642,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-value">{pct_ap_acum_mes_ultimo:.1%}</div>
               <div class="kpi-subtext">Objetivo: <b>4.5%</b></div>
               <div class="kpi-subtext">Desviación: <span class="{badg}">{desv_ap:+.1%}</span></div>
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     with col_kpi4:
@@ -668,7 +655,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="table-card-row"><span>Prom. Agentes Plantilla:</span> <b>{prom_plantilla:.0f}</b></div>
               <div class="table-card-row"><span>Prom. Agentes Log:</span> <b>{prom_log:.0f}</b></div>
               <div class="table-card-row"><span>% Ausentismo Prom.:</span> <b style="color:#d97706">{pct_aus:.1%}</b></div>
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     col_ap1, col_ap2, col_ap3 = st.columns(3)
@@ -683,7 +671,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-subtext">Meta a la Fecha: <b>{int(meta_ap_mes_fecha)}</b> (<span class="{badg}">{cumpl_ap_mes_fecha:.1%}</span>)</div>
               <div class="kpi-subtext">Meta Total Mes: <b>{int(meta_ap_mes_total)}</b> ({cumpl_ap_mes_tot:.1%})</div>
               {render_gauge_svg(cumpl_ap_mes_fecha)}
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     with col_ap2:
@@ -697,7 +686,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-subtext">Meta a la Fecha: <b>{int(meta_ap_cos_fecha)}</b> (<span class="{badg}">{cumpl_ap_cos_fecha:.1%}</span>)</div>
               <div class="kpi-subtext">Meta Total Mes: <b>{int(meta_ap_cos_total)}</b> ({cumpl_ap_cos_tot:.1%})</div>
               {render_gauge_svg(cumpl_ap_cos_fecha)}
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     with col_ap3:
@@ -711,17 +701,22 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div class="kpi-subtext">Meta a la Fecha: <b>{int(meta_ap_tot_fecha)}</b> (<span class="{badg}">{cumpl_ap_tot_fecha:.1%}</span>)</div>
               <div class="kpi-subtext">Meta Total Mes: <b>{int(meta_ap_tot_total)}</b> ({cumpl_ap_tot_tot:.1%})</div>
               {render_gauge_svg(cumpl_ap_tot_fecha)}
-          </div>""", unsafe_allow_html=True,
+          </div>""",
+          unsafe_allow_html=True,
       )
 
     st.divider()
 
     format_dict = {}
     for c in df_vista.columns:
-      if c == "Día": continue
-      if "%" in c or c in ["% AP Acum M", "% AP Tot", "% AP Día", "% Eval", "% Decl", "% Canc", "% Pend", "% Aus"]: format_dict[c] = "{:.1%}"
-      elif c in ["Prom", "SPH"]: format_dict[c] = "{:.1f}"
-      else: format_dict[c] = "{:.0f}"
+      if c == "Día":
+        continue
+      if "%" in c or c in ["% AP Acum M", "% AP Tot", "% AP Día", "% Eval", "% Decl", "% Canc", "% Pend", "% Aus"]:
+        format_dict[c] = "{:.1%}"
+      elif c in ["Prom", "SPH"]:
+        format_dict[c] = "{:.1f}"
+      else:
+        format_dict[c] = "{:.0f}"
 
     rgb_green = (162, 217, 163)
     rgb_orange = (254, 210, 120)
@@ -733,7 +728,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
     min_max_dict = {}
     for col in df_vista.columns:
-      if col == "Día": continue
+      if col == "Día":
+        continue
       if col == "LE":
         df_no_sab = df_vista_pasado[~df_vista_pasado["Día"].astype(str).str.contains("sáb", case=False)]
         vmin = df_no_sab["LE"].min() if not df_no_sab.empty else 0
@@ -756,7 +752,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           continue
         es_ultimo_ap = (ultimo_dia_ap != "N/A" and ultimo_dia_ap in dia_str.lower())
         row_base_style = ("background-color: #dbeafe; font-weight: bold; border-left: 3px solid #2563eb; " if es_ultimo_ap else "")
-        
+
         corresponde_hasta_corte = False
         if idx < len(df_final):
           corresponde_hasta_corte = (df_final.iloc[idx]["Fecha"] <= fecha_corte)
@@ -771,31 +767,38 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                 if not es_sabado:
                   vmin, vmax = min_max_dict["LE"]
                   bg = interpolate_color_2pt(val, vmin, vmax, rgb_white, rgb_green)
-                  if bg: cell_style += " " + bg
+                  if bg:
+                    cell_style += " " + bg
               elif col in ["% LE", "Prom"]:
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_3pt(val, vmin, vmax, rgb_red, rgb_orange, rgb_green)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
               elif col in ["% AP Día", "% Eval"]:
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_3pt(val, vmin, vmax, rgb_red, rgb_orange, rgb_green)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
               elif col in ["% AP Acum M", "% AP Tot"]:
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_2pt(val, vmin, vmax, rgb_white, rgb_green)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
               elif col in ["% Decl", "% Declinado"]:
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_2pt(val, vmin, vmax, rgb_white, rgb_red)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
               elif col == "% REM/RECH":
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_3pt(val, vmin, vmax, rgb_green, rgb_orange, rgb_red)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
               elif col in ["SPH", "No Gest"]:
                 vmin, vmax = min_max_dict[col]
                 bg = interpolate_color_2pt(val, vmin, vmax, rgb_white, rgb_green)
-                if bg: cell_style += " " + bg
+                if bg:
+                  cell_style += " " + bg
           styles.loc[idx, col] = cell_style
       return styles
 
@@ -857,9 +860,12 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     format_cap = {"Agentes Contratados": "{:.0f}", "Agentes Programados": "{:.0f}", "Ausencias Día": "{:.0f}", "Agentes Log": "{:.0f}", "Meta LE Contratados": "{:.0f}", "Meta LE Programados": "{:.0f}", "Meta LE Logueados": "{:.0f}", "Leads Realizados": "{:.0f}", "SPH": "{:.1f}", "Desv vs Contratados": "{:+,.0f}", "Desv vs Logueados": "{:+,.0f}"}
 
     def estilo_desviaciones(val):
-      if not isinstance(val, (int, float, np.number)): return ""
-      if val > 0: return "background-color: #dcfce7; color: #15803d; font-weight: bold;"
-      if val < 0: return "background-color: #fee2e2; color: #b91c1c; font-weight: bold;"
+      if not isinstance(val, (int, float, np.number)):
+        return ""
+      if val > 0:
+        return "background-color: #dcfce7; color: #15803d; font-weight: bold;"
+      if val < 0:
+        return "background-color: #fee2e2; color: #b91c1c; font-weight: bold;"
       return ""
 
     styler_cap = (
@@ -876,13 +882,13 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
     with col_t2:
       st.markdown("##### 🔍 Diagnóstico Gerencial de Causa Raíz")
-      
+
       dias_disponibles = df_cap["Día"].tolist()
       dia_sel_diag = st.selectbox("Seleccione el Día a Evaluar:", dias_disponibles, index=0)
-      
+
       idx_curr = df_cap[df_cap["Día"] == dia_sel_diag].index[0]
       row_d = df_cap.iloc[idx_curr]
-      
+
       desv_cont = row_d["Desv vs Contratados"]
       desv_log = row_d["Desv vs Logueados"]
       imp_aus = row_d["Impacto Ausentismo"]
@@ -890,10 +896,10 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       sph_real = row_d["SPH"]
       meta_as = row_d["Meta_Asesor_Dia"]
       log_real = row_d["Agentes Log"]
-      
+
       badge_cont = (f'<span class="arrow-badge-up">⬆️ Superávit (+{int(desv_cont):,} LE)</span>' if desv_cont >= 0 else f'<span class="arrow-badge-down">⬇️ Déficit ({int(desv_cont):,} LE)</span>')
       badge_log = (f'<span class="arrow-badge-up">⬆️ Superávit (+{int(desv_log):,} LE)</span>' if desv_log >= 0 else f'<span class="arrow-badge-down">⬇️ Déficit ({int(desv_log):,} LE)</span>')
-      
+
       if idx_curr > 0:
         row_prev = df_cap.iloc[idx_curr - 1]
         dia_prev_nombre = row_prev["Día"]
@@ -906,14 +912,16 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         comp_ayer_html = (f"• <b>vs Día Anterior ({dia_prev_nombre}):</b> Se registra una variación de {txt_le_ayer} en volumen, respaldada por {txt_log_ayer} y una {txt_sph_ayer} en la tasa de conversión por hora.")
       else:
         comp_ayer_html = ("• <b>vs Día Anterior:</b> Primer día registrado del periodo en evaluación.")
-      
+
       dow_curr = (row_d["Día_Semana"] if "Día_Semana" in row_d else pd.to_datetime(row_d["Fecha"]).dayofweek)
       nombre_dow = (row_d["Nombre_Día"] if "Nombre_Día" in row_d else dias_nombres_map.get(dow_curr, "Día"))
-      
+
       df_mismo_dow = df_cap.iloc[:idx_curr]
-      if "Día_Semana" in df_mismo_dow.columns: df_mismo_dow = df_mismo_dow[df_mismo_dow["Día_Semana"] == dow_curr]
-      else: df_mismo_dow = df_mismo_dow[df_mismo_dow["Fecha"].apply(lambda f: pd.to_datetime(f).dayofweek) == dow_curr]
-      
+      if "Día_Semana" in df_mismo_dow.columns:
+        df_mismo_dow = df_mismo_dow[df_mismo_dow["Día_Semana"] == dow_curr]
+      else:
+        df_mismo_dow = df_mismo_dow[df_mismo_dow["Fecha"].apply(lambda f: pd.to_datetime(f).dayofweek) == dow_curr]
+
       if not df_mismo_dow.empty:
         prom_sph_dow = df_mismo_dow["SPH"].mean()
         prom_log_dow = df_mismo_dow["Agentes Log"].mean()
@@ -924,11 +932,14 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         comp_dow_html = (f"• <b>vs Promedio de {nombre_dow}s Anteriores:</b> SPH se ubica {txt_sph_dow} del promedio del día ({prom_sph_dow:.1f} SPH), con una asistencia de {txt_log_dow} frente a su media ({prom_log_dow:.1f} agentes).")
       else:
         comp_dow_html = (f"• <b>vs Promedio de {nombre_dow}s Anteriores:</b> Corresponde al primer {nombre_dow} del mes.")
-      
-      if imp_sph > abs(imp_aus) and desv_cont >= 0: concl_base = "El superávit fue impulsado principalmente por una alta productividad individual (SPH) que compensó holgadamente el ausentismo."
-      elif abs(imp_aus) > abs(imp_sph) and desv_cont < 0: concl_base = "El déficit responde primordialmente al faltante de personal logueado en piso de ventas."
-      else: concl_base = "El resultado refleja directamente el nivel de conversión y eficiencia horaria de los asesores activos."
-      
+
+      if imp_sph > abs(imp_aus) and desv_cont >= 0:
+        concl_base = "El superávit fue impulsado principalmente por una alta productividad individual (SPH) que compensó holgadamente el ausentismo."
+      elif abs(imp_aus) > abs(imp_sph) and desv_cont < 0:
+        concl_base = "El déficit responde primordialmente al faltante de personal logueado en piso de ventas."
+      else:
+        concl_base = "El resultado refleja directamente el nivel de conversión y eficiencia horaria de los asesores activos."
+
       st.markdown(
           f"""
           <div class="diag-box">
@@ -944,11 +955,11 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div style="border-top: 1px dashed #cbd5e1; padding-top:10px;">
                   <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:6px;">Explicación de la Desviación:</div>
                   <div class="causal-item">
-                      • <b>Ausentismo Operativo:</b> {int(row_d['Ausencias Día'])} ausencias en piso equivalen a 
+                      • <b>Ausentismo Operativo:</b> {int(row_d['Ausencias Día'])} ausencias en piso equivalen a
                       <b style="color:{'#b91c1c' if imp_aus < 0 else '#15803d'}">{int(imp_aus):+,.0f} LE</b> de impacto directo.
                   </div>
                   <div class="causal-item">
-                      • <b>Eficiencia Productiva (SPH):</b> Desempeño real de <b>{sph_real:.1f} LE/Agente</b> vs Meta del día de <b>{meta_as:.1f} LE/Agente</b>, aportando 
+                      • <b>Eficiencia Productiva (SPH):</b> Desempeño real de <b>{sph_real:.1f} LE/Agente</b> vs Meta del día de <b>{meta_as:.1f} LE/Agente</b>, aportando
                       <b style="color:{'#15803d' if imp_sph >= 0 else '#b91c1c'}">{int(imp_sph):+,.0f} LE</b> de desviación por productividad.
                   </div>
                   <div style="background-color:#f8fafc; padding:10px 12px; border-radius:6px; margin-top:10px; font-size:12px; color:#334155; border-left:4px solid #0284c7;">
@@ -968,7 +979,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     # GRÁFICOS EJECUTIVOS LE REAL VS PTO & GAP
     st.divider()
     st.subheader("📈 Seguimiento Visual LE Real vs. Pto Diario y GAP Acumulado")
-    
+
     df_chart = df_cap.copy()
     df_chart["Diferencia Neta Acumulada"] = (df_chart["Leads Realizados"] - df_chart["Meta LE Contratados"]).cumsum()
 
@@ -1016,8 +1027,10 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         df_ap_curr = df_v_mes[(pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.year == y) & (pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.month == m) & (df_v_mes["DECISION"] == "A")]
         if not df_ap_curr.empty:
           max_d = int(pd.to_datetime(df_ap_curr["F_VTA"]).dt.day.max())
-        else: max_d = num_dias_m
-      else: max_d = num_dias_m
+        else:
+          max_d = num_dias_m
+      else:
+        max_d = num_dias_m
 
       dias, pct_acum_list = [], []
       for d in range(1, max_d + 1):
@@ -1046,7 +1059,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       color_m = colores_meses[idx % len(colores_meses)]
 
       text_labels = [""] * len(pcts_m)
-      if pcts_m: text_labels[-1] = f"<b>{pcts_m[-1]:.1f}%</b>".replace(".", ",")
+      if pcts_m:
+        text_labels[-1] = f"<b>{pcts_m[-1]:.1f}%</b>".replace(".", ",")
 
       fig_tend.add_trace(go.Scatter(x=dias_m, y=pcts_m, name=nombre_m, mode="lines+markers+text", line=dict(color=color_m, width=3), marker=dict(size=5, color=color_m), text=text_labels, textposition="top right", textfont=dict(size=13, color=color_m)))
 
@@ -1068,14 +1082,18 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
       if es_mes_actual_flag:
         df_ap_curr = df_v_mes[(pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.year == y) & (pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.month == m) & (df_v_mes["DECISION"] == "A")]
-        if not df_ap_curr.empty: max_f_ap = pd.to_datetime(df_ap_curr["F_VTA"]).dt.date.max()
-        else: max_f_ap = date.today()
-      else: max_f_ap = date(y, m, num_dias_m)
+        if not df_ap_curr.empty:
+          max_f_ap = pd.to_datetime(df_ap_curr["F_VTA"]).dt.date.max()
+        else:
+          max_f_ap = date.today()
+      else:
+        max_f_ap = date(y, m, num_dias_m)
 
       records = []
       le_acum, ap_acum = 0, 0
       for dh_idx, f in enumerate(dias_habiles, start=1):
-        if es_mes_actual_flag and f > max_f_ap: break
+        if es_mes_actual_flag and f > max_f_ap:
+          break
 
         sub_f = df_v_mes[df_v_mes["F_VTA"] == f]
         le_dia = (sub_f["ESTADO"] == "LEAD EFECTIVO").sum()
@@ -1091,7 +1109,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     df_dh_todos = pd.DataFrame()
     for y_m, m_m in meses_tendencia:
       df_m_dh = generar_serie_dia_habil(y_m, m_m, df_ventas)
-      if not df_m_dh.empty: df_dh_todos = pd.concat([df_dh_todos, df_m_dh], ignore_index=True)
+      if not df_m_dh.empty:
+        df_dh_todos = pd.concat([df_dh_todos, df_m_dh], ignore_index=True)
 
     def generar_funnel_dia_habil(y, m, df_v):
       num_dias_m = calendar.monthrange(y, m)[1]
@@ -1104,14 +1123,18 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
       if es_mes_actual_flag:
         df_ap_curr = df_v_mes[(pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.year == y) & (pd.to_datetime(df_v_mes["F_DEC_EFF"]).dt.month == m) & (df_v_mes["DECISION"] == "A")]
-        if not df_ap_curr.empty: max_f_ap = pd.to_datetime(df_ap_curr["F_VTA"]).dt.date.max()
-        else: max_f_ap = date.today()
-      else: max_f_ap = date(y, m, num_dias_m)
+        if not df_ap_curr.empty:
+          max_f_ap = pd.to_datetime(df_ap_curr["F_VTA"]).dt.date.max()
+        else:
+          max_f_ap = date.today()
+      else:
+        max_f_ap = date(y, m, num_dias_m)
 
       records = []
       le_acum, eval_acum, decl_acum, nogest_acum, canc_acum = 0, 0, 0, 0, 0
       for dh_idx, f in enumerate(dias_habiles, start=1):
-        if es_mes_actual_flag and f > max_f_ap: break
+        if es_mes_actual_flag and f > max_f_ap:
+          break
 
         sub_f = df_v_mes[df_v_mes["F_VTA"] == f]
         is_le = sub_f["ESTADO"] == "LEAD EFECTIVO"
@@ -1144,14 +1167,15 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
             "NoGest_Acum": nogest_acum,
             "%_NoGest_Acum": round(pct_nogest, 2),
             "Canc_Acum": canc_acum,
-            "%_Canc_Acum": round(pct_canc, 2)
+            "%_Canc_Acum": round(pct_canc, 2),
         })
       return pd.DataFrame(records)
 
     df_dh_funnel = pd.DataFrame()
     for y_m, m_m in meses_tendencia:
       df_m_fun = generar_funnel_dia_habil(y_m, m_m, df_ventas)
-      if not df_m_fun.empty: df_dh_funnel = pd.concat([df_dh_funnel, df_m_fun], ignore_index=True)
+      if not df_m_fun.empty:
+        df_dh_funnel = pd.concat([df_dh_funnel, df_m_fun], ignore_index=True)
 
     df_dh_curr_nov = df_dh_todos[(df_dh_todos["Año"] == año_sel) & (df_dh_todos["Mes"] == mes_sel)]
     max_dh_evaluado_num = int(df_dh_curr_nov["Día_Hábil"].max()) if not df_dh_curr_nov.empty else 7
@@ -1159,8 +1183,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     opciones_meses_dict = {f"{nombres_meses.get(m, str(m)).title()} ({y})": (y, m) for y, m in meses_tendencia}
     default_meses_nombres = [k for k in opciones_meses_dict.keys() if "Agosto" not in k]
 
-    dh_lista_todas = sorted(df_dh_todos["Label_DH"].drop_duplicates().tolist(), key=lambda x: int(re.search(r'\d+', str(x)).group()) if re.search(r'\d+', str(x)) else 0) if not df_dh_todos.empty else []
-    default_dh_evaluados = [dh for dh in dh_lista_todas if int(re.search(r'\d+', str(dh)).group()) <= max_dh_evaluado_num]
+    dh_lista_todas = sorted(df_dh_todos["Label_DH"].drop_duplicates().tolist(), key=lambda x: int(re.search(r"\d+", str(x)).group()) if re.search(r"\d+", str(x)) else 0) if not df_dh_todos.empty else []
+    default_dh_evaluados = [dh for dh in dh_lista_todas if int(re.search(r"\d+", str(dh)).group()) <= max_dh_evaluado_num]
 
     st.markdown("##### 🎛️ Panel de Filtros Unificados (Aplica a Tablas y Gráficos de Día Hábil y Funnel)")
     col_fil_unif1, col_fil_unif2 = st.columns(2)
@@ -1170,7 +1194,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           "Meses a Comparar:",
           options=list(opciones_meses_dict.keys()),
           default=default_meses_nombres,
-          key="shared_meses_select"
+          key="shared_meses_select",
       )
       meses_tendencia_filtrados = [opciones_meses_dict[k] for k in meses_dh_nombres_sel if k in opciones_meses_dict]
 
@@ -1179,7 +1203,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           "Filtrar Días Hábiles (DH):",
           options=dh_lista_todas,
           default=default_dh_evaluados,
-          key="shared_dh_select"
+          key="shared_dh_select",
       )
 
     st.subheader("🗓️ Análisis por Día Hábil & Proyección de Maduración AP Mes")
@@ -1190,7 +1214,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           "Filtro de Indicadores AP Mes:",
           options=["% Conversión AP Mes Acumulada", "Aprobadas (AP MES) Acumuladas", "Leads Efectivos Acumulados"],
           default=["% Conversión AP Mes Acumulada", "Aprobadas (AP MES) Acumuladas", "Leads Efectivos Acumulados"],
-          key="m1_metricas_select"
+          key="m1_metricas_select",
       )
     with col_ctrl2:
       st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -1206,7 +1230,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
       for idx, (y_m, m_m) in enumerate(meses_tendencia_filtrados):
         sub_dh = df_dh_todos_plot[(df_dh_todos_plot["Año"] == y_m) & (df_dh_todos_plot["Mes"] == m_m)]
-        if sub_dh.empty: continue
+        if sub_dh.empty:
+          continue
         nombre_m_str = nombres_meses.get(m_m, str(m_m)).title()
         c_base = colores_dh[idx % len(colores_dh)]
 
@@ -1220,25 +1245,28 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         if "Leads Efectivos Acumulados" in metricas_dh_sel:
           fig_dh.add_trace(go.Scatter(x=sub_dh["Label_DH"], y=sub_dh["LE_Acum"], name=f"LE Acum ({nombre_m_str})", mode="lines+markers", line=dict(color=c_base, width=2, dash="dot")), secondary_y=True)
 
-      fig_dh.update_layout(title="<b>Tendencia AP Mes Acumulado & Volúmenes por Día Hábil</b>", barmode='group', height=550, hovermode="x unified", legend=dict(orientation="h", yanchor="bottom", y=-0.25, xanchor="center", x=0.5))
+      fig_dh.update_layout(title="<b>Tendencia AP Mes Acumulado & Volúmenes por Día Hábil</b>", barmode="group", height=550, hovermode="x unified", legend=dict(orientation="h", yanchor="bottom", y=-0.25, xanchor="center", x=0.5))
       fig_dh.update_yaxes(title_text="% Conversión AP Mes", ticksuffix="%", secondary_y=False)
       fig_dh.update_yaxes(title_text="Volumen (APs / Leads)", showgrid=False, secondary_y=True)
       st.plotly_chart(fig_dh, use_container_width=True)
 
       if vista_tabla_dh:
-        dh_labels_m1 = sorted(df_dh_todos_plot["Label_DH"].dropna().unique().tolist(), key=lambda x: int(re.search(r'\d+', str(x)).group()) if re.search(r'\d+', str(x)) else 0)
+        dh_labels_m1 = sorted(df_dh_todos_plot["Label_DH"].dropna().unique().tolist(), key=lambda x: int(re.search(r"\d+", str(x)).group()) if re.search(r"\d+", str(x)) else 0)
         df_matrix = pd.DataFrame({"Label_DH": dh_labels_m1})
 
         for y_m, m_m in meses_tendencia_filtrados:
-            m_name = nombres_meses.get(m_m, str(m_m)).title()
-            sub_df = df_dh_todos_plot[(df_dh_todos_plot["Año"] == y_m) & (df_dh_todos_plot["Mes"] == m_m)]
-            mapping_ap_pct = dict(zip(sub_df["Label_DH"], sub_df["%_AP_MES_Acum"]))
-            mapping_ap_vol = dict(zip(sub_df["Label_DH"], sub_df["AP_MES_Acum"]))
-            mapping_le_vol = dict(zip(sub_df["Label_DH"], sub_df["LE_Acum"]))
-            
-            if "% Conversión AP Mes Acumulada" in metricas_dh_sel: df_matrix[f"% AP ({m_name})"] = df_matrix["Label_DH"].map(mapping_ap_pct)
-            if "Aprobadas (AP MES) Acumuladas" in metricas_dh_sel: df_matrix[f"APs ({m_name})"] = df_matrix["Label_DH"].map(mapping_ap_vol)
-            if "Leads Efectivos Acumulados" in metricas_dh_sel: df_matrix[f"LEs ({m_name})"] = df_matrix["Label_DH"].map(mapping_le_vol)
+          m_name = nombres_meses.get(m_m, str(m_m)).title()
+          sub_df = df_dh_todos_plot[(df_dh_todos_plot["Año"] == y_m) & (df_dh_todos_plot["Mes"] == m_m)]
+          mapping_ap_pct = dict(zip(sub_df["Label_DH"], sub_df["%_AP_MES_Acum"]))
+          mapping_ap_vol = dict(zip(sub_df["Label_DH"], sub_df["AP_MES_Acum"]))
+          mapping_le_vol = dict(zip(sub_df["Label_DH"], sub_df["LE_Acum"]))
+
+          if "% Conversión AP Mes Acumulada" in metricas_dh_sel:
+            df_matrix[f"% AP ({m_name})"] = df_matrix["Label_DH"].map(mapping_ap_pct)
+          if "Aprobadas (AP MES) Acumuladas" in metricas_dh_sel:
+            df_matrix[f"APs ({m_name})"] = df_matrix["Label_DH"].map(mapping_ap_vol)
+          if "Leads Efectivos Acumulados" in metricas_dh_sel:
+            df_matrix[f"LEs ({m_name})"] = df_matrix["Label_DH"].map(mapping_le_vol)
 
         df_matrix_html = df_matrix.astype(object)
         curr_m_name = nombres_meses.get(mes_sel).title()
@@ -1248,100 +1276,101 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
         idx_curr_m = [i for i, (y, m) in enumerate(meses_tendencia) if y == año_sel and m == mes_sel]
         if idx_curr_m and idx_curr_m[0] > 0:
-            prev_m_tuple = meses_tendencia[idx_curr_m[0] - 1]
-            prev_m_name = nombres_meses.get(prev_m_tuple[1]).title()
-            prev_m_pct_col = f"% AP ({prev_m_name})"
-            prev_m_ap_col = f"APs ({prev_m_name})"
-            prev_m_le_col = f"LEs ({prev_m_name})"
+          prev_m_tuple = meses_tendencia[idx_curr_m[0] - 1]
+          prev_m_name = nombres_meses.get(prev_m_tuple[1]).title()
+          prev_m_pct_col = f"% AP ({prev_m_name})"
+          prev_m_ap_col = f"APs ({prev_m_name})"
+          prev_m_le_col = f"LEs ({prev_m_name})"
         else:
-            prev_m_pct_col = prev_m_ap_col = prev_m_le_col = None
+          prev_m_pct_col = prev_m_ap_col = prev_m_le_col = None
 
         prev_cols_pct = [f"% AP ({nombres_meses.get(m).title()})" for y, m in meses_tendencia if not (y == año_sel and m == mes_sel)]
         prev_cols_ap = [f"APs ({nombres_meses.get(m).title()})" for y, m in meses_tendencia if not (y == año_sel and m == mes_sel)]
         prev_cols_le = [f"LEs ({nombres_meses.get(m).title()})" for y, m in meses_tendencia if not (y == año_sel and m == mes_sel)]
 
         for col in df_matrix.columns:
-            if col == "Label_DH": continue
-            for idx in df_matrix.index:
-                val = df_matrix.at[idx, col]
-                if pd.isna(val):
-                    df_matrix_html.at[idx, col] = "-"
+          if col == "Label_DH":
+            continue
+          for idx in df_matrix.index:
+            val = df_matrix.at[idx, col]
+            if pd.isna(val):
+              df_matrix_html.at[idx, col] = "-"
+            else:
+              if "% AP" in col:
+                if col == curr_col_pct:
+                  prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_pct if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
+                  prom_html = ""
+                  if prev_vals:
+                    avg_prev = sum(prev_vals) / len(prev_vals)
+                    arrow_p = "⬆️" if val >= avg_prev else "⬇️"
+                    color_p = "#15803d" if val >= avg_prev else "#b91c1c"
+                    prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {avg_prev:.2f}%</span>'
+
+                  ant_html = ""
+                  if prev_m_pct_col and prev_m_pct_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_pct_col]):
+                    val_ant = df_matrix.at[idx, prev_m_pct_col]
+                    arrow_a = "⬆️" if val >= val_ant else "⬇️"
+                    color_a = "#15803d" if val >= val_ant else "#b91c1c"
+                    ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {val_ant:.2f}%</span>'
+
+                  sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
+                  if sub_info:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{val:.2f}%</b><br>{sub_info}</div>'
+                  else:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{val:.2f}%</b></div>'
                 else:
-                    if "% AP" in col:
-                        if col == curr_col_pct:
-                            prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_pct if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
-                            prom_html = ""
-                            if prev_vals:
-                                avg_prev = sum(prev_vals) / len(prev_vals)
-                                arrow_p = "⬆️" if val >= avg_prev else "⬇️"
-                                color_p = "#15803d" if val >= avg_prev else "#b91c1c"
-                                prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {avg_prev:.2f}%</span>'
-                            
-                            ant_html = ""
-                            if prev_m_pct_col and prev_m_pct_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_pct_col]):
-                                val_ant = df_matrix.at[idx, prev_m_pct_col]
-                                arrow_a = "⬆️" if val >= val_ant else "⬇️"
-                                color_a = "#15803d" if val >= val_ant else "#b91c1c"
-                                ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {val_ant:.2f}%</span>'
-                            
-                            sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
-                            if sub_info:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{val:.2f}%</b><br>{sub_info}</div>'
-                            else:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{val:.2f}%</b></div>'
-                        else:
-                            df_matrix_html.at[idx, col] = f'<div style="text-align:center;">{val:.2f}%</div>'
+                  df_matrix_html.at[idx, col] = f'<div style="text-align:center;">{val:.2f}%</div>'
 
-                    elif "APs (" in col:
-                        if col == curr_col_ap:
-                            prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_ap if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
-                            prom_html = ""
-                            if prev_vals:
-                                avg_prev = sum(prev_vals) / len(prev_vals)
-                                arrow_p = "⬆️" if val >= avg_prev else "⬇️"
-                                color_p = "#15803d" if val >= avg_prev else "#b91c1c"
-                                prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {int(round(avg_prev))}</span>'
-                            
-                            ant_html = ""
-                            if prev_m_ap_col and prev_m_ap_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_ap_col]):
-                                val_ant = df_matrix.at[idx, prev_m_ap_col]
-                                arrow_a = "⬆️" if val >= val_ant else "⬇️"
-                                color_a = "#15803d" if val >= val_ant else "#b91c1c"
-                                ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {int(val_ant)}</span>'
-                            
-                            sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
-                            if sub_info:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
-                            else:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
+              elif "APs (" in col:
+                if col == curr_col_ap:
+                  prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_ap if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
+                  prom_html = ""
+                  if prev_vals:
+                    avg_prev = sum(prev_vals) / len(prev_vals)
+                    arrow_p = "⬆️" if val >= avg_prev else "⬇️"
+                    color_p = "#15803d" if val >= avg_prev else "#b91c1c"
+                    prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {int(round(avg_prev))}</span>'
 
-                    elif "LEs (" in col:
-                        if col == curr_col_le:
-                            prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_le if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
-                            prom_html = ""
-                            if prev_vals:
-                                avg_prev = sum(prev_vals) / len(prev_vals)
-                                arrow_p = "⬆️" if val >= avg_prev else "⬇️"
-                                color_p = "#15803d" if val >= avg_prev else "#b91c1c"
-                                prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {int(round(avg_prev)):,}</span>'
-                            
-                            ant_html = ""
-                            if prev_m_le_col and prev_m_le_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_le_col]):
-                                val_ant = df_matrix.at[idx, prev_m_le_col]
-                                arrow_a = "⬆️" if val >= val_ant else "⬇️"
-                                color_a = "#15803d" if val >= val_ant else "#b91c1c"
-                                ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {int(val_ant):,}</span>'
-                            
-                            sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
-                            if sub_info:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
-                            else:
-                                df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
+                  ant_html = ""
+                  if prev_m_ap_col and prev_m_ap_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_ap_col]):
+                    val_ant = df_matrix.at[idx, prev_m_ap_col]
+                    arrow_a = "⬆️" if val >= val_ant else "⬇️"
+                    color_a = "#15803d" if val >= val_ant else "#b91c1c"
+                    ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {int(val_ant)}</span>'
+
+                  sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
+                  if sub_info:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
+                  else:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
+
+              elif "LEs (" in col:
+                if col == curr_col_le:
+                  prev_vals = [df_matrix.at[idx, pc] for pc in prev_cols_le if pc in df_matrix.columns and pd.notna(df_matrix.at[idx, pc])]
+                  prom_html = ""
+                  if prev_vals:
+                    avg_prev = sum(prev_vals) / len(prev_vals)
+                    arrow_p = "⬆️" if val >= avg_prev else "⬇️"
+                    color_p = "#15803d" if val >= avg_prev else "#b91c1c"
+                    prom_html = f'<span style="font-size:10px; color:{color_p}; font-weight:bold;">{arrow_p} Prom: {int(round(avg_prev)):,}</span>'
+
+                  ant_html = ""
+                  if prev_m_le_col and prev_m_le_col in df_matrix.columns and pd.notna(df_matrix.at[idx, prev_m_le_col]):
+                    val_ant = df_matrix.at[idx, prev_m_le_col]
+                    arrow_a = "⬆️" if val >= val_ant else "⬇️"
+                    color_a = "#15803d" if val >= val_ant else "#b91c1c"
+                    ant_html = f'<span style="font-size:10px; color:{color_a}; font-weight:bold;">{arrow_a} vs Ant: {int(val_ant):,}</span>'
+
+                  sub_info = "<br>".join([h for h in [prom_html, ant_html] if h])
+                  if sub_info:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
+                  else:
+                    df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
 
         html_table = df_matrix_html.to_html(escape=False, index=False)
         html_table = html_table.replace('<table border="1" class="dataframe">', '<table style="width: 100%; border-collapse: collapse; font-size: 12.5px; font-family: sans-serif; background-color: #ffffff; border: 1px solid #cbd5e1; margin-bottom: 20px;">')
-        html_table = html_table.replace('<th>', '<th style="background-color: #f8fafc; border-bottom: 2px solid #94a3b8; padding: 10px 8px; text-align: center; color: #1e293b; font-weight: 700;">')
-        html_table = html_table.replace('<td>', '<td style="border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: center; color: #0f172a; vertical-align: middle;">')
+        html_table = html_table.replace("<th>", '<th style="background-color: #f8fafc; border-bottom: 2px solid #94a3b8; padding: 10px 8px; text-align: center; color: #1e293b; font-weight: 700;">')
+        html_table = html_table.replace("<td>", '<td style="border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: center; color: #0f172a; vertical-align: middle;">')
 
         st.markdown("##### 📋 Matriz Comparativa Detallada por Día Hábil (AP Mes)")
         st.markdown(f'<div style="overflow-x: auto; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">{html_table}</div>', unsafe_allow_html=True)
@@ -1359,37 +1388,39 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       df_dh_prevs = df_dh_todos[(df_dh_todos["Día_Hábil"] == dh_act_num) & ((df_dh_todos["Año"] != año_sel) | (df_dh_todos["Mes"] != mes_sel))]
       prom_pct_prev_dh = (df_dh_prevs["%_AP_MES_Acum"].mean() if not df_dh_prevs.empty else 4.0)
       diff_vs_hist_dh = pct_act_dh - prom_pct_prev_dh
-      
+
       if len(meses_tendencia) > 1:
-          y_prev, m_prev = meses_tendencia[-2]
-          nombre_mes_anterior = nombres_meses.get(m_prev).title()
-          df_dh_mes_anterior = df_dh_todos[(df_dh_todos["Año"] == y_prev) & (df_dh_todos["Mes"] == m_prev) & (df_dh_todos["Día_Hábil"] == dh_act_num)]
-          if not df_dh_mes_anterior.empty:
-              pct_mes_anterior = df_dh_mes_anterior.iloc[0]["%_AP_MES_Acum"]
-              ap_mes_anterior = int(df_dh_mes_anterior.iloc[0]["AP_MES_Acum"])
-              diff_ap_vs_prev = ap_act_dh - ap_mes_anterior
-              diff_pct_prev = pct_act_dh - pct_mes_anterior
-              txt_comp_anterior = f"A la misma fecha del mes de <b>{nombre_mes_anterior} (DH {dh_act_num})</b>, se registraron <b>{ap_mes_anterior} APs ({pct_mes_anterior:.2f}%)</b>. Actualmente registramos <b>{ap_act_dh} APs ({pct_act_dh:.2f}%)</b>, lo que representa una variación de <b style='color:{'#15803d' if diff_ap_vs_prev >= 0 else '#b91c1c'};'>{diff_ap_vs_prev:+d} APs</b> y <b style='color:{'#15803d' if diff_pct_prev >= 0 else '#b91c1c'};'>{diff_pct_prev:+.2f}%</b>."
-          else: txt_comp_anterior = "No hay datos consolidados del mes anterior en este mismo día hábil."
-      else: txt_comp_anterior = "Histórico mensual insuficiente para comparar."
+        y_prev, m_prev = meses_tendencia[-2]
+        nombre_mes_anterior = nombres_meses.get(m_prev).title()
+        df_dh_mes_anterior = df_dh_todos[(df_dh_todos["Año"] == y_prev) & (df_dh_todos["Mes"] == m_prev) & (df_dh_todos["Día_Hábil"] == dh_act_num)]
+        if not df_dh_mes_anterior.empty:
+          pct_mes_anterior = df_dh_mes_anterior.iloc[0]["%_AP_MES_Acum"]
+          ap_mes_anterior = int(df_dh_mes_anterior.iloc[0]["AP_MES_Acum"])
+          diff_ap_vs_prev = ap_act_dh - ap_mes_anterior
+          diff_pct_prev = pct_act_dh - pct_mes_anterior
+          txt_comp_anterior = f"A la misma fecha del mes de <b>{nombre_mes_anterior} (DH {dh_act_num})</b>, se registraron <b>{ap_mes_anterior} APs ({pct_mes_anterior:.2f}%)</b>. Actualmente registramos <b>{ap_act_dh} APs ({pct_act_dh:.2f}%)</b>, lo que representa una variación de <b style='color:{'#15803d' if diff_ap_vs_prev >= 0 else '#b91c1c'};'>{diff_ap_vs_prev:+d} APs</b> y <b style='color:{'#15803d' if diff_pct_prev >= 0 else '#b91c1c'};'>{diff_pct_prev:+.2f}%</b>."
+        else:
+          txt_comp_anterior = "No hay datos consolidados del mes anterior en este mismo día hábil."
+      else:
+        txt_comp_anterior = "Histórico mensual insuficiente para comparar."
 
       dias_lag = 4
       fecha_inicio_maduracion = fecha_ult_ap_dt - timedelta(days=dias_lag)
       df_ventas_curr_m = df_ventas[(pd.to_datetime(df_ventas["F_VTA"]).dt.year == año_sel) & (pd.to_datetime(df_ventas["F_VTA"]).dt.month == mes_sel)]
-      
+
       leads_en_ventana = df_ventas_curr_m[(df_ventas_curr_m["ESTADO"] == "LEAD EFECTIVO") & (df_ventas_curr_m["F_VTA"] >= fecha_inicio_maduracion) & (df_ventas_curr_m["F_VTA"] <= fecha_ult_ap_dt)]
       volumen_leads_ventana = leads_en_ventana.shape[0]
       leads_pendientes_ventana = leads_en_ventana[leads_en_ventana["BX_EMPTY"] | (leads_en_ventana["DECISION"] == "P")].shape[0]
 
       leads_cerrados = df_ventas_curr_m[(df_ventas_curr_m["ESTADO"] == "LEAD EFECTIVO") & (df_ventas_curr_m["F_VTA"] < fecha_inicio_maduracion)]
       ap_cerradas = leads_cerrados[(pd.to_datetime(leads_cerrados["F_DEC_EFF"]).dt.year == año_sel) & (pd.to_datetime(leads_cerrados["F_DEC_EFF"]).dt.month == mes_sel) & (leads_cerrados["DECISION"] == "A")].shape[0]
-      
+
       tasa_cierre_real_mes_curso = (ap_cerradas / leads_cerrados.shape[0]) if leads_cerrados.shape[0] > 0 else (pct_act_dh / 100.0)
-      
-      ap_adicionales_estimadas = int(volumen_leads_ventana * tasa_cierre_real_mes_curso) 
+
+      ap_adicionales_estimadas = int(volumen_leads_ventana * tasa_cierre_real_mes_curso)
       aps_ya_caidas_ventana = leads_en_ventana[(pd.to_datetime(leads_en_ventana["F_DEC_EFF"]).dt.year == año_sel) & (pd.to_datetime(leads_en_ventana["F_DEC_EFF"]).dt.month == mes_sel) & (leads_en_ventana["DECISION"] == "A")].shape[0]
       ap_remanentes = max(0, ap_adicionales_estimadas - aps_ya_caidas_ventana)
-      
+
       ap_proyectadas_total_mes = ap_act_dh + ap_remanentes
       pct_proyectado_cierre = (ap_proyectadas_total_mes / le_act_dh * 100.0) if le_act_dh > 0 else pct_act_dh
 
@@ -1452,7 +1483,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           "Filtro de Métricas de Funnel:",
           options=list(metricas_funnel_map.keys()),
           default=["Leads Efectivos", "Evaluados", "% Evaluado", "% Declinado", "% Cancelado", "% No Gestionado"],
-          key="funnel_metricas_select"
+          key="funnel_metricas_select",
       )
     with col_f2:
       st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -1468,7 +1499,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
       for idx, (y_m, m_m) in enumerate(meses_tendencia_filtrados):
         sub_fun = df_dh_funnel_plot[(df_dh_funnel_plot["Año"] == y_m) & (df_dh_funnel_plot["Mes"] == m_m)]
-        if sub_fun.empty: continue
+        if sub_fun.empty:
+          continue
         nombre_m_str = nombres_meses.get(m_m, str(m_m)).title()
         c_base = colores_fun[idx % len(colores_fun)]
 
@@ -1476,9 +1508,11 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
           col_key, kind = metricas_funnel_map[met_label]
           is_pct = kind == "pct"
           dash_style = "solid" if "Eval" in met_label else ("dash" if "Decl" in met_label else "dot")
-          
-          if is_pct: text_labels = [f"<b>{v:.1f}%</b>" for v in sub_fun[col_key]]
-          else: text_labels = [f"<b>{int(v):,}</b>" for v in sub_fun[col_key]]
+
+          if is_pct:
+            text_labels = [f"<b>{v:.1f}%</b>" for v in sub_fun[col_key]]
+          else:
+            text_labels = [f"<b>{int(v):,}</b>" for v in sub_fun[col_key]]
 
           fig_fun.add_trace(
               go.Scatter(
@@ -1491,16 +1525,16 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                   textfont=dict(size=10),
                   line=dict(color=c_base, width=2.5, dash=dash_style),
               ),
-              secondary_y=not is_pct
+              secondary_y=not is_pct,
           )
 
-      fig_fun.update_layout(title="<b>Comportamiento Acumulado de Funnel por Día Hábil</b>", barmode='group', height=560, hovermode="x unified", legend=dict(orientation="h", yanchor="bottom", y=-0.3, xanchor="center", x=0.5))
+      fig_fun.update_layout(title="<b>Comportamiento Acumulado de Funnel por Día Hábil</b>", barmode="group", height=560, hovermode="x unified", legend=dict(orientation="h", yanchor="bottom", y=-0.3, xanchor="center", x=0.5))
       fig_fun.update_yaxes(title_text="Porcentaje Acumulado (%)", ticksuffix="%", secondary_y=False)
       fig_fun.update_yaxes(title_text="Volumen Acumulado (Cantidad)", showgrid=False, secondary_y=True)
       st.plotly_chart(fig_fun, use_container_width=True)
 
       if vista_matriz_funnel:
-        dh_labels_m2 = sorted(df_dh_funnel_plot["Label_DH"].dropna().unique().tolist(), key=lambda x: int(re.search(r'\d+', str(x)).group()) if re.search(r'\d+', str(x)) else 0)
+        dh_labels_m2 = sorted(df_dh_funnel_plot["Label_DH"].dropna().unique().tolist(), key=lambda x: int(re.search(r"\d+", str(x)).group()) if re.search(r"\d+", str(x)) else 0)
         df_matrix_f = pd.DataFrame({"Label_DH": dh_labels_m2})
 
         for y_m, m_m in meses_tendencia_filtrados:
@@ -1519,7 +1553,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         prev_months_names = [nombres_meses.get(m).title() for y, m in meses_tendencia if not (y == año_sel and m == mes_sel)]
 
         for col in df_matrix_f.columns:
-          if col == "Label_DH": continue
+          if col == "Label_DH":
+            continue
           is_curr_month_col = f"({curr_m_name})" in col
           base_met = col.rsplit(" (", 1)[0]
           kind = metricas_funnel_map[base_met][1] if base_met in metricas_funnel_map else "pct"
@@ -1575,8 +1610,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
         html_table_f = df_matrix_f_html.to_html(escape=False, index=False)
         html_table_f = html_table_f.replace('<table border="1" class="dataframe">', '<table style="width: 100%; border-collapse: collapse; font-size: 12.5px; font-family: sans-serif; background-color: #ffffff; border: 1px solid #cbd5e1; margin-bottom: 20px;">')
-        html_table_f = html_table_f.replace('<th>', '<th style="background-color: #f1f5f9; border-bottom: 2px solid #6366f1; padding: 10px 8px; text-align: center; color: #1e1b4b; font-weight: 700;">')
-        html_table_f = html_table_f.replace('<td>', '<td style="border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: center; color: #0f172a; vertical-align: middle;">')
+        html_table_f = html_table_f.replace("<th>", '<th style="background-color: #f1f5f9; border-bottom: 2px solid #6366f1; padding: 10px 8px; text-align: center; color: #1e1b4b; font-weight: 700;">')
+        html_table_f = html_table_f.replace("<td>", '<td style="border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: center; color: #0f172a; vertical-align: middle;">')
 
         st.markdown("##### 📋 Matriz Comparativa Detallada de Funnel por Día Hábil (ACUMULADO)")
         st.markdown(f'<div style="overflow-x: auto; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">{html_table_f}</div>', unsafe_allow_html=True)
@@ -1609,8 +1644,10 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
             p_eval_prev = df_prev_fun.iloc[0]["%_Eval_Acum"]
             p_decl_prev = df_prev_fun.iloc[0]["%_Decl_Acum"]
             txt_comp_prev_fun = f"vs <b>{nom_prev} ({p_eval_prev:.1f}% Eval / {p_decl_prev:.1f}% Decl)</b>, el mes actual presenta una variación de <b style='color:{'#15803d' if (pct_eval_curr - p_eval_prev) >= 0 else '#b91c1c'}'>{(pct_eval_curr - p_eval_prev):+.1f}%</b> en evaluación acumulada."
-          else: txt_comp_prev_fun = "Sin registro directo del mes anterior en este mismo día hábil."
-        else: txt_comp_prev_fun = ""
+          else:
+            txt_comp_prev_fun = "Sin registro directo del mes anterior en este mismo día hábil."
+        else:
+          txt_comp_prev_fun = ""
 
         badge_funnel = (f'<span class="arrow-badge-up" style="background-color:#e0e7ff; color:#3730a3;">📊 Tasa de Evaluación Acumulada: {pct_eval_curr:.1f}%</span>')
 
@@ -1649,7 +1686,6 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
   else:
     st.warning("⚠️ No se encontró la hoja de Ventas o le faltan columnas.")
-
 # =========================================================================
 # 👥 MÓDULO 2: ANÁLISIS OPERATIVO - ASESORES & SUPERVISORES (CON FORMATO CONDICIONAL & HISTÓRICO MULTIMES)
 # =========================================================================
