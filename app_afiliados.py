@@ -459,11 +459,10 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
             df_malla["Fecha"] = parse_fecha_sucia(serie_malla_fecha, año_sel)
         else:
             df_malla["Fecha"] = pd.to_datetime(serie_malla_fecha, errors="coerce").dt.date
-      col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
-      if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
-        df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
-        df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
-
+        col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
+        if col_tr_idx != -1 and len(df_malla.columns) > col_tr_idx:
+            df_malla["Tiempo Real"] = pd.to_numeric(df_malla.iloc[:, col_tr_idx], errors="coerce").fillna(0)
+            df_cal = pd.merge(df_cal, df_malla.groupby("Fecha").agg({"Tiempo Real": "sum"}).reset_index(), on="Fecha", how="left")
     for col in ["Agentes Plantilla", "Agentes Log", "Meta Día Lead Efectivo", "Meta Asesor", "Meta AP Mes", "Meta AP Cosecha", "Tiempo Real"]:
       if col not in df_cal.columns: df_cal[col] = 0
     df_cal = df_cal.fillna(0)
