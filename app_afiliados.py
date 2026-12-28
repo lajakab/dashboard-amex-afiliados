@@ -435,7 +435,7 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
     if not col_m_ap_c and len(df_ppto.columns) > 40:
         col_m_ap_c = df_ppto.columns[40]
 
-    if col_f:
+    if col_f is not None and "año_sel" in locals():
         df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
         df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
         df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
