@@ -455,8 +455,9 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
         )
     if not df_malla.empty and len(df_malla.columns) > 13:
         serie_malla_fecha = df_malla.iloc[:, 13]
+        anio_ref = año_sel if "año_sel" in locals() else globals().get("año_sel", date.today().year)
         if "parse_fecha_sucia" in globals():
-            df_malla["Fecha"] = parse_fecha_sucia(serie_malla_fecha, año_sel)
+            df_malla["Fecha"] = parse_fecha_sucia(serie_malla_fecha, anio_ref)
         else:
             df_malla["Fecha"] = pd.to_datetime(serie_malla_fecha, errors="coerce").dt.date
         col_tr_idx = (65 if len(df_malla.columns) > 65 else next((i for i, c in enumerate(df_malla.columns) if "tiempo" in str(c).lower()), -1))
