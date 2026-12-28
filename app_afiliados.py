@@ -162,7 +162,7 @@ def interpolate_color_3pt(val, vmin, vmax, rgb_low, rgb_mid, rgb_high):
     t = (norm - 0.5) / 0.5
     r = int(rgb_mid[0] + t * (rgb_high[0] - rgb_mid[0]))
     g = int(rgb_mid[1] + t * (rgb_high[1] - rgb_mid[1]))
-    b = int(rgb_high[2] + t * (rgb_high[2] - rgb_mid[2]))
+    b = int(rgb_mid[2] + t * (rgb_high[2] - rgb_mid[2]))
   return f"background-color: rgb({r}, {g}, {b}); color: #0f172a;"
 
 # Termómetros visuales
@@ -264,9 +264,11 @@ if not df_calls.empty:
   df_calls["Calls_Val"] = pd.to_numeric(df_calls[col_c_val], errors="coerce").fillna(0) if col_c_val else 0
 
 if not df_ventas.empty and len(df_ventas.columns) > 40:
-  col_fvta = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA"]), 4)
-  col_c_has_le = (len(df_ventas.columns) > 2 and (df_ventas.iloc[:, 2].astype(str).str.strip().str.upper() == "LEAD EFECTIVO").any())
-  col_estado = (2 if col_c_has_le else next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["ESTADO", "ESTADO LEAD", "ESTADO_LEAD", "STATUS"]), 7))
+  # AJUSTE: E (índice 4) -> F (índice 5) para fecha_vta
+  col_fvta = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["FECHA_VTA", "FECHA VENTA", "F_VTA", "FECHA_VENTA", "FECHA VTA"]), 5 if len(df_ventas.columns) > 5 else 4)
+  # AJUSTE: C (índice 2) -> D (índice 3) para ESTADO / LEAD EFECTIVO
+  col_d_has_le = (len(df_ventas.columns) > 3 and (df_ventas.iloc[:, 3].astype(str).str.strip().str.upper() == "LEAD EFECTIVO").any())
+  col_estado = (3 if col_d_has_le else next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["ESTATUS_VAL", "ESTADO", "ESTADO LEAD", "ESTADO_LEAD", "STATUS"]), 3 if len(df_ventas.columns) > 3 else 7))
   col_dec = next((i for i, c in enumerate(df_ventas.columns) if str(c).strip().upper() in ["DECISION", "DECISIÓN", "AT", "DECISION FINAL", "ESTADO DECISION", "DECISION_FINAL"]), 45)
   col_bx = 75 if len(df_ventas.columns) > 75 else -1
 
@@ -312,7 +314,7 @@ opcion_hoja = st.sidebar.radio(
     ],
 )
 # =========================================================================
-# 📊 MÓDULO 1: INFORME GERENCIAL POR DÍA (SIN NINGÚN CAMBIO)
+# 📊 MÓDULO 1: INFORME GERENCIAL POR DÍA
 # =========================================================================
 if opcion_hoja == "📊 Informe Gerencial por Día":
   if not df_ventas.empty and len(df_ventas.columns) > 40:
@@ -388,27 +390,27 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
       df_planta["Agentes Log"] = pd.to_numeric(df_planta.iloc[:, 2], errors="coerce").fillna(0)
       df_cal = pd.merge(df_cal, df_planta.groupby("Fecha").agg({"Agentes Plantilla": "max", "Agentes Log": "max"}).reset_index(), on="Fecha", how="left")
 
-  if not df_ppto.empty:
-    # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
-    col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
-    col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
-    col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
-    col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
-    col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
+    if not df_ppto.empty:
+      # Búsqueda dinámica de columnas por nombre para evitar descalce por índice en diciembre
+      col_f = next((c for c in df_ppto.columns if str(c).strip().lower() in ["día", "dia", "fecha"]), None)
+      col_m_dia = next((c for c in df_ppto.columns if "meta" in str(c).strip().lower() and ("día" in str(c).strip().lower() or "dia" in str(c).strip().lower())), None)
+      col_m_as = next((c for c in df_ppto.columns if "asesor" in str(c).strip().lower()), None)
+      col_m_ap_m = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "mes" in str(c).strip().lower()), None)
+      col_m_ap_c = next((c for c in df_ppto.columns if "meta ap" in str(c).strip().lower() and "cosecha" in str(c).strip().lower()), None)
 
-    # Respaldo por posición si los nombres sufren variaciones menores
-    if not col_f and len(df_ppto.columns) > 36:
+      # Respaldo por posición si los nombres sufren variaciones menores
+      if not col_f and len(df_ppto.columns) > 36:
         col_f = df_ppto.columns[36] if "día" in str(df_ppto.columns[36]).lower() else df_ppto.columns[35]
-    if not col_m_dia and len(df_ppto.columns) > 37:
+      if not col_m_dia and len(df_ppto.columns) > 37:
         col_m_dia = df_ppto.columns[37]
-    if not col_m_as and len(df_ppto.columns) > 38:
+      if not col_m_as and len(df_ppto.columns) > 38:
         col_m_as = df_ppto.columns[38]
-    if not col_m_ap_m and len(df_ppto.columns) > 39:
+      if not col_m_ap_m and len(df_ppto.columns) > 39:
         col_m_ap_m = df_ppto.columns[39]
-    if not col_m_ap_c and len(df_ppto.columns) > 40:
+      if not col_m_ap_c and len(df_ppto.columns) > 40:
         col_m_ap_c = df_ppto.columns[40]
 
-    if col_f:
+      if col_f:
         df_ppto["Fecha"] = parse_fecha_sucia(df_ppto[col_f], año_sel)
         df_ppto["Meta Día Lead Efectivo"] = pd.to_numeric(df_ppto[col_m_dia], errors="coerce").fillna(0) if col_m_dia else 0
         df_ppto["Meta Asesor"] = pd.to_numeric(df_ppto[col_m_as], errors="coerce").fillna(0) if col_m_as else 0
@@ -912,11 +914,11 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div style="border-top: 1px dashed #cbd5e1; padding-top:10px;">
                   <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:6px;">Explicación de la Desviación:</div>
                   <div class="causal-item">
-                      • <b>Ausentismo Operativo:</b> {int(row_d['Ausencias Día'])} ausencias en piso equivalen a 
+- <b>Ausentismo Operativo:</b> {int(row_d['Ausencias Día'])} ausencias en piso equivalen a 
                       <b style="color:{'#b91c1c' if imp_aus < 0 else '#15803d'}">{int(imp_aus):+,.0f} LE</b> de impacto directo.
                   </div>
                   <div class="causal-item">
-                      • <b>Eficiencia Productiva (SPH):</b> Desempeño real de <b>{sph_real:.1f} LE/Agente</b> vs Meta del día de <b>{meta_as:.1f} LE/Agente</b>, aportando 
+- <b>Eficiencia Productiva (SPH):</b> Desempeño real de <b>{sph_real:.1f} LE/Agente</b> vs Meta del día de <b>{meta_as:.1f} LE/Agente</b>, aportando 
                       <b style="color:{'#15803d' if imp_sph >= 0 else '#b91c1c'}">{int(imp_sph):+,.0f} LE</b> de desviación por productividad.
                   </div>
                   <div style="background-color:#f8fafc; padding:10px 12px; border-radius:6px; margin-top:10px; font-size:12px; color:#334155; border-left:4px solid #0284c7;">
@@ -1282,6 +1284,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                                 df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
                             else:
                                 df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
+                        else:
+                            df_matrix_html.at[idx, col] = f'<div style="text-align:center;">{int(val):,}</div>'
 
                     elif "LEs (" in col:
                         if col == curr_col_le:
@@ -1305,6 +1309,8 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                                 df_matrix_html.at[idx, col] = f'<div style="text-align:center; line-height:1.2;"><b>{int(val):,}</b><br>{sub_info}</div>'
                             else:
                                 df_matrix_html.at[idx, col] = f'<div style="text-align:center;"><b>{int(val):,}</b></div>'
+                        else:
+                            df_matrix_html.at[idx, col] = f'<div style="text-align:center;">{int(val):,}</div>'
 
         html_table = df_matrix_html.to_html(escape=False, index=False)
         html_table = html_table.replace('<table border="1" class="dataframe">', '<table style="width: 100%; border-collapse: collapse; font-size: 12.5px; font-family: sans-serif; background-color: #ffffff; border: 1px solid #cbd5e1; margin-bottom: 20px;">')
@@ -1378,16 +1384,16 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
               <div style="border-top: 1px dashed #cbd5e1; padding-top:10px;">
                   <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:6px;">Análisis de Maduración y Cartera Reciente:</div>
                   <div class="causal-item">
-                      • <b>Comparativa Histórica en el mismo Día Hábil (DH {dh_act_num}):</b> El desempeño actual registra una variación de <b style="color:{'#15803d' if diff_vs_hist_dh >= 0 else '#b91c1c'}">{diff_vs_hist_dh:+.2f}%</b> frente al promedio de meses anteriores ({prom_pct_prev_dh:.2f}%).
+- <b>Comparativa Histórica en el mismo Día Hábil (DH {dh_act_num}):</b> El desempeño actual registra una variación de <b style="color:{'#15803d' if diff_vs_hist_dh >= 0 else '#b91c1c'}">{diff_vs_hist_dh:+.2f}%</b> frente al promedio de meses anteriores ({prom_pct_prev_dh:.2f}%).
                   </div>
                   <div class="causal-item">
-                      • <b>vs Mes Anterior:</b> {txt_comp_anterior}
+- <b>vs Mes Anterior:</b> {txt_comp_anterior}
                   </div>
                   <div class="causal-item">
-                      • <b>Leads en Proceso de Maduración (Lag Operativo):</b> Existen <b>{leads_pendientes_ventana} Leads Efectivos</b> generados recientemente con estado no evaluado o pendiente.
+- <b>Leads en Proceso de Maduración (Lag Operativo):</b> Existen <b>{leads_pendientes_ventana} Leads Efectivos</b> generados recientemente con estado no evaluado o pendiente.
                   </div>
                   <div class="causal-item">
-                      • <b>Proyección Incremental Estimada:</b> Con base en la tasa de conversión media acumulada de los días ya cerrados del mes en curso (<b>{(tasa_cierre_real_mes_curso*100):.2f}%</b>), se estiman <b>+{ap_remanentes} aprobaciones adicionales</b> sobre la venta reciente en proceso de maduración, elevando las ventas a <b>{ap_proyectadas_total_mes} AP MES</b> ({pct_proyectado_cierre:.2f}% AP Mes).
+- <b>Proyección Incremental Estimada:</b> Con base en la tasa de conversión media acumulada de los días ya cerrados del mes en curso (<b>{(tasa_cierre_real_mes_curso*100):.2f}%</b>), se estiman <b>+{ap_remanentes} aprobaciones adicionales</b> sobre la venta reciente en proceso de maduración, elevando las ventas a <b>{ap_proyectadas_total_mes} AP MES</b> ({pct_proyectado_cierre:.2f}% AP Mes).
                   </div>
                   <div style="background-color:#f8fafc; padding:10px 12px; border-radius:6px; margin-top:10px; font-size:12px; color:#334155; border-left:4px solid #15803d;">
                       <div style="font-weight:800; color:#0f172a; margin-bottom:4px;">📌 Conclusión & Oportunidad de Mejora:</div>
@@ -1597,13 +1603,13 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
                 <div style="border-top: 1px dashed #a5b4fc; padding-top:10px;">
                     <div style="font-size:13px; font-weight:800; color:#1e1b4b; margin-bottom:6px;">Análisis de Indicadores Acumulados y Tendencias:</div>
                     <div class="causal-item">
-                        • <b>Tasa de Evaluación de Leads Acumulada:</b> Al DH {dh_fun_num}, se ha evaluado el <b>{pct_eval_curr:.1f}%</b> de los leads efectivos ({eval_acum_val:,} dictámenes), lo que refleja una variación de <b style="color:{'#15803d' if diff_eval_fun >= 0 else '#b91c1c'};">{diff_eval_fun:+.1f}%</b> frente al promedio histórico del mismo día hábil ({prom_eval_hist:.1f}%). {txt_comp_prev_fun}
+- <b>Tasa de Evaluación de Leads Acumulada:</b> Al DH {dh_fun_num}, se ha evaluado el <b>{pct_eval_curr:.1f}%</b> de los leads efectivos ({eval_acum_val:,} dictámenes), lo que refleja una variación de <b style="color:{'#15803d' if diff_eval_fun >= 0 else '#b91c1c'};">{diff_eval_fun:+.1f}%</b> frente al promedio histórico del mismo día hábil ({prom_eval_hist:.1f}%). {txt_comp_prev_fun}
                     </div>
                     <div class="causal-item">
-                        • <b>Nivel de Declinación Acumulada:</b> La tasa de declinación acumulada se sitúa en <b>{pct_decl_curr:.1f}%</b>, mostrando una variación de <b style="color:{'#b91c1c' if diff_decl_fun > 0 else '#15803d'};">{diff_decl_fun:+.1f}%</b> respecto a la media de meses anteriores ({prom_decl_hist:.1f}%).
+- <b>Nivel de Declinación Acumulada:</b> La tasa de declinación acumulada se sitúa en <b>{pct_decl_curr:.1f}%</b>, mostrando una variación de <b style="color:{'#b91c1c' if diff_decl_fun > 0 else '#15803d'};">{diff_decl_fun:+.1f}%</b> respecto a la media de meses anteriores ({prom_decl_hist:.1f}%).
                     </div>
                     <div class="causal-item">
-                        • <b>Proporción Sin Dictaminar (No Gestionados) & Cancelados:</b> Los leads no gestionados representan el <b>{pct_nogest_curr:.1f}%</b> acumulado ({diff_nogest_fun:+.1f}% vs promedio histórico), mientras que los cancelados se mantienen en el <b>{pct_canc_curr:.1f}%</b>.
+- <b>Proporción Sin Dictaminar (No Gestionados) & Cancelados:</b> Los leads no gestionados representan el <b>{pct_nogest_curr:.1f}%</b> acumulado ({diff_nogest_fun:+.1f}% vs promedio histórico), mientras que los cancelados se mantienen en el <b>{pct_canc_curr:.1f}%</b>.
                     </div>
                     <div style="background-color:#ffffff; padding:12px 14px; border-radius:6px; margin-top:10px; font-size:12px; color:#312e81; border-left:4px solid #4f46e5; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
                         <div style="font-weight:800; color:#1e1b4b; margin-bottom:4px;">📌 Conclusión Gerencial & Recomendaciones de Calidad:</div>
@@ -1617,7 +1623,6 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
   else:
     st.warning("⚠️ No se encontró la hoja de Ventas o le faltan columnas.")
-
 # =========================================================================
 # 👥 MÓDULO 2: ANÁLISIS OPERATIVO - ASESORES & SUPERVISORES (CON FORMATO CONDICIONAL & HISTÓRICO MULTIMES)
 # =========================================================================
