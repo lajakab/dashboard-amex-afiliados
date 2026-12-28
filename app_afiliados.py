@@ -193,7 +193,6 @@ def render_gauge_svg(pct):
         </svg>
     </div>"""
 
-@st.cache_data
 import os
 
 @st.cache_data
@@ -215,7 +214,7 @@ def cargar_pestanas():
       load_pq("seg_ppto.parquet"),
       load_pq("malla_día.parquet"),
       df_c,
-  ):
+  )
   def load_pq(name):
     try:
       return pd.read_parquet(name)
