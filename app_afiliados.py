@@ -1623,10 +1623,120 @@ if opcion_hoja == "📊 Informe Gerencial por Día":
 
   else:
     st.warning("⚠️ No se encontró la hoja de Ventas o le faltan columnas.")
+    
 # =========================================================================
-# 👥 MÓDULO 2: ANÁLISIS OPERATIVO - ASESORES & SUPERVISORES (CON FORMATO CONDICIONAL & HISTÓRICO MULTIMES)
+# 👥 MÓDULO 2: ANÁLISIS OPERATIVO - ASESORES & SUPERVISORES (CON FORMATO CONDICIONAL, HISTÓRICO MULTIMES & DESCARGA EXCEL)
 # =========================================================================
 elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
+  from io import BytesIO
+  from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+  from openpyxl.utils import get_column_letter
+
+  def generar_excel_con_estilo(df_export, style_func, format_dict_excel, nombre_hoja="Datos"):
+    """Exporta un DataFrame a Excel (.xlsx) conservando colores condicionales, negritas, formatos de celda y ancho ajustado."""
+    output = BytesIO()
+    styles_df = style_func(df_export)
+    nombre_hoja_limpio = str(nombre_hoja)[:31]
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+      df_export.to_excel(writer, index=False, sheet_name=nombre_hoja_limpio)
+      ws = writer.sheets[nombre_hoja_limpio]
+
+      thin_side = Side(border_style="thin", color="CBD5E1")
+      border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+      header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+      header_font = Font(color="FFFFFF", bold=True, size=10)
+      align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+      def css_color_to_hex(color_str):
+        c = color_str.strip().lower()
+        if c.startswith("#"):
+          h = c[1:]
+          if len(h) == 3:
+            h = "".join([ch * 2 for ch in h])
+          return h.upper() if len(h) == 6 else None
+        m = re.match(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", c)
+        if m:
+          r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
+          return f"{r:02X}{g:02X}{b:02X}"
+        return None
+
+      # Estilo de encabezados
+      ws.row_dimensions[1].height = 28
+      for col_idx, col_name in enumerate(df_export.columns, start=1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = align_center
+        cell.border = border_all
+
+      # Estilo de celdas de datos con formatos condicionales
+      for r_idx in range(len(df_export)):
+        excel_row = r_idx + 2
+        ws.row_dimensions[excel_row].height = 20
+        for c_idx, col_name in enumerate(df_export.columns, start=1):
+          cell = ws.cell(row=excel_row, column=c_idx)
+          cell.alignment = Alignment(horizontal="center", vertical="center")
+          cell.border = border_all
+
+          # Formato numérico de celda
+          fmt_str = format_dict_excel.get(col_name)
+          if fmt_str and isinstance(cell.value, (int, float, np.number)):
+            if fmt_str == "{:,.0f}":
+              cell.number_format = "#,##0"
+            elif fmt_str == "{:+,.0f}":
+              cell.number_format = "+#,##0;-#,##0;0"
+            elif fmt_str == "{:,.1f}":
+              cell.number_format = "#,##0.0"
+            elif fmt_str == "{:.1%}":
+              cell.number_format = "0.0%"
+            elif fmt_str == "{:+.1%}":
+              cell.number_format = "+0.0%;-0.0%;0.0%"
+            elif fmt_str == "${:,.0f}":
+              cell.number_format = '"$"#,##0'
+
+          # Aplicar CSS equivalente (background-color, color, font-weight)
+          css_text = str(styles_df.iloc[r_idx, c_idx - 1])
+          bg_hex, fg_hex, is_bold = None, "0F172A", False
+
+          m_bg = re.search(r"background-color\s*:\s*([^;]+)", css_text, flags=re.IGNORECASE)
+          if m_bg:
+            bg_hex = css_color_to_hex(m_bg.group(1))
+
+          m_fg = re.search(r"(?<![a-zA-Z-])color\s*:\s*([^;]+)", css_text, flags=re.IGNORECASE)
+          if m_fg:
+            parsed_fg = css_color_to_hex(m_fg.group(1))
+            if parsed_fg:
+              fg_hex = parsed_fg
+
+          if re.search(r"font-weight\s*:\s*bold", css_text, flags=re.IGNORECASE):
+            is_bold = True
+
+          if bg_hex:
+            cell.fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
+          cell.font = Font(color=fg_hex, bold=is_bold, size=10)
+
+      # Ajuste automático de ancho de columnas
+      for c_idx, col_name in enumerate(df_export.columns, start=1):
+        max_len = len(str(col_name))
+        for val in df_export[col_name]:
+          if pd.isna(val):
+            continue
+          if isinstance(val, (int, float, np.number)):
+            s_val = f"{val:,.2f}"
+          else:
+            s_val = str(val)
+          if len(s_val) > max_len:
+            max_len = len(s_val)
+        col_letter = get_column_letter(c_idx)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 42)
+
+      ws.freeze_panes = "B2"
+
+    output.seek(0)
+    return output.getvalue()
+
   st.sidebar.header("🔍 Filtros de Fecha General")
 
   fechas_validas = pd.Series(df_ventas["F_VTA"] if "F_VTA" in df_ventas.columns else []).dropna()
@@ -2366,7 +2476,19 @@ elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
       return styles
 
     # TABLA 1: MATRIZ DE PRODUCTIVIDAD OPERATIVA
-    st.subheader("📊 Matriz de Productividad Operativa por Asesor")
+    col_t1_hdr, col_t1_btn = st.columns([3.5, 1])
+    with col_t1_hdr:
+      st.subheader("📊 Matriz de Productividad Operativa por Asesor")
+    with col_t1_btn:
+      st.download_button(
+          label="📥 Descargar Excel",
+          data=generar_excel_con_estilo(df_productividad, aplicar_condicionales_t1, format_prod_dict, "Productividad Operativa"),
+          file_name=f"Matriz_Productividad_{mes_sel_nombre}_{año_sel}.xlsx",
+          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          key="dl_m2_prod",
+          use_container_width=True,
+      )
+
     styler_prod = (
         df_productividad.style.format(format_prod_dict)
         .set_properties(**{"text-align": "center !important", "font-size": "12px", "padding": "5px 3px"})
@@ -2377,7 +2499,19 @@ elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
     st.divider()
 
     # TABLA 2: MATRIZ DE CONVERSIÓN Y EFECTIVIDAD
-    st.subheader("🎯 Matriz de Conversión y Efectividad por Asesor")
+    col_t2_hdr, col_t2_btn = st.columns([3.5, 1])
+    with col_t2_hdr:
+      st.subheader("🎯 Matriz de Conversión y Efectividad por Asesor")
+    with col_t2_btn:
+      st.download_button(
+          label="📥 Descargar Excel",
+          data=generar_excel_con_estilo(df_conversion, aplicar_condicionales_t2, format_conv_dict, "Conversion y Efectividad"),
+          file_name=f"Matriz_Conversion_{mes_sel_nombre}_{año_sel}.xlsx",
+          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          key="dl_m2_conv",
+          use_container_width=True,
+      )
+
     styler_conv = (
         df_conversion.style.format(format_conv_dict)
         .set_properties(**{"text-align": "center !important", "font-size": "12px", "padding": "5px 3px"})
@@ -2648,7 +2782,19 @@ elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
 
         df_hist_conv_tot = pd.concat([df_hist_conv, pd.DataFrame([tot_h_c])], ignore_index=True)
 
-        st.markdown(f"##### 📊 Histórico de Productividad Operativa — **{asesor_hist_sel}**")
+        col_hp_hdr, col_hp_btn = st.columns([3.5, 1])
+        with col_hp_hdr:
+          st.markdown(f"##### 📊 Histórico de Productividad Operativa — **{asesor_hist_sel}**")
+        with col_hp_btn:
+          st.download_button(
+              label="📥 Descargar Excel",
+              data=generar_excel_con_estilo(df_hist_prod_tot, aplicar_condicionales_t1, format_prod_dict, "Hist Productividad"),
+              file_name=f"Historico_Productividad_{re.sub(r'[^A-Za-z0-9_-]', '_', str(asesor_hist_sel))}.xlsx",
+              mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              key="dl_m2_hist_prod",
+              use_container_width=True,
+          )
+
         styler_hist_p = (
             df_hist_prod_tot.style.format(format_prod_dict)
             .set_properties(**{"text-align": "center !important", "font-size": "12px", "padding": "5px 3px"})
@@ -2656,7 +2802,19 @@ elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
         )
         st.dataframe(styler_hist_p, use_container_width=True, hide_index=True)
 
-        st.markdown(f"##### 🎯 Histórico de Conversión y Efectividad — **{asesor_hist_sel}**")
+        col_hc_hdr, col_hc_btn = st.columns([3.5, 1])
+        with col_hc_hdr:
+          st.markdown(f"##### 🎯 Histórico de Conversión y Efectividad — **{asesor_hist_sel}**")
+        with col_hc_btn:
+          st.download_button(
+              label="📥 Descargar Excel",
+              data=generar_excel_con_estilo(df_hist_conv_tot, aplicar_condicionales_t2, format_conv_dict, "Hist Conversion"),
+              file_name=f"Historico_Conversion_{re.sub(r'[^A-Za-z0-9_-]', '_', str(asesor_hist_sel))}.xlsx",
+              mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              key="dl_m2_hist_conv",
+              use_container_width=True,
+          )
+
         styler_hist_c = (
             df_hist_conv_tot.style.format(format_conv_dict)
             .set_properties(**{"text-align": "center !important", "font-size": "12px", "padding": "5px 3px"})
@@ -2668,7 +2826,6 @@ elif opcion_hoja == "👥 Operación - Asesores & Supervisores":
 
   else:
     st.info("ℹ️ No se encontraron registros de ventas para el filtro operativo seleccionado.")
-
 # =========================================================================
 # =========================================================================
 # 🗓️ MÓDULO 3: PRODUCTIVIDAD DIARIA (ASESORES, SUPERVISORES & VALIDADORES)
